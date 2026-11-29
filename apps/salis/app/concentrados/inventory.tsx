@@ -6,6 +6,7 @@ import { cn } from "@crivelo/ui/lib/utils";
 import type { Concentrate } from "@/engine/types";
 import { content } from "../content";
 import { useDeviceStore } from "../device-store";
+import { Quantities } from "../quantities";
 import { formatBrDate } from "./[concentrateId]/prep-content";
 import { shelfLife } from "./shelf-life";
 
@@ -227,7 +228,7 @@ function Row({
         <Vial have={have} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="font-mono text-data-md font-medium text-fg">
-            {concentrate.label_pt}
+            <Quantities text={concentrate.label_pt} />
           </span>
           {/* truncate: "Sulfato de magnésio (sal de Epsom)" is the longest of
               the six and would wrap to two lines on a 390 px frame, which is

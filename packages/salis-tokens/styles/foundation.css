@@ -195,8 +195,10 @@
     --font-body: 'Source Sans 3', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-display: 'Source Sans 3', ui-sans-serif, system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
-    /* Tabular figures + slashed zero: quantities must never shift width as they
-     * recompute, and 0/O must be unmistakable on a wet-handed counter screen. */
+    /* `zero` so 0/O is unmistakable on a wet-handed counter screen. `tnum` is
+     * a measured no-op on a monospaced face (the face already gives every
+     * glyph one advance) — kept as intent, never load-bearing. See
+     * packages/salis-tokens/CLAUDE.md § Type. */
     --font-mono-features: 'tnum' 1, 'zero' 1;
 
     /* ---------- Radii ----------

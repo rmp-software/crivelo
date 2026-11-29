@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { cn } from "@crivelo/ui/lib/utils";
 import { content } from "../../content";
+import { Num, Quantities } from "../../quantities";
 import { TopBar } from "../../top-bar";
 import {
   formatGrams,
@@ -89,7 +90,7 @@ export default async function ConcentradoPage({
           <h2 className="text-h3 font-semibold text-fg">Você vai precisar</h2>
           {/* The one uppercase in the system: a mono, tracked overline. */}
           <p className="font-mono text-overline uppercase text-fg-3">
-            Rende {formatWhole(concentrate.water_ml)} mL
+            Rende <Num>{formatWhole(concentrate.water_ml)}</Num> mL
           </p>
           {/* A plain <ul>, not the shared Card: Card is a `rounded-xl py-6
               gap-6 shadow-sm` <div>, so matching the handoff's card (radius 14,
@@ -187,7 +188,7 @@ function ChecklistItem({
             happened to hit Mg 30.000 specifically, the longest name of the five
             and the exact bottle onboarding sends every new student to first. */}
         <span className="shrink-0 whitespace-nowrap font-mono text-data-md text-fg">
-          {quantity}
+          <Quantities text={quantity} />
         </span>
         <span className="text-body text-fg-2">{label}</span>
       </label>
