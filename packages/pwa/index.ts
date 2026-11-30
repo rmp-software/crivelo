@@ -41,6 +41,14 @@ export interface PwaConfig {
    * Brand glyph for the icon tile, rendered `markColor` on `themeColor`.
    * Satori (next/og) cannot resolve CSS variables or external fonts, so the
    * callback receives a concrete hex `color` and must use literal colours only.
+   *
+   * `size` is the glyph's **height**, not a square box. A mark whose viewBox is
+   * not square MUST derive its own width from its aspect ratio
+   * (`width={(size * vbWidth) / vbHeight}`) — Satori does NOT implement
+   * `preserveAspectRatio`, so `width={size}` on a non-square viewBox silently
+   * stretches the glyph on every icon and splash rather than letterboxing it
+   * the way a browser would. A square viewBox can use `size` for both.
+   * `renderIcon` centres on both axes, so a narrower glyph stays centred.
    */
   mark: (opts: { size: number; color: string }) => ReactElement;
   /** Glyph colour on the tile. Default "#ffffff". */
