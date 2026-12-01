@@ -130,6 +130,15 @@ describe("referential integrity", () => {
     });
     expect(messages(report)).toMatch(/duplicate id "dup"/);
   });
+
+  it("reserves the recipe id \"minha\" — S6's route would shadow it", () => {
+    const { report } = importWith({
+      recipes:
+        "id;name_pt;promise_pt;methods;target_Ca;target_Mg;target_HCO3;target_Na;target_K;concentrate_ids;espresso_safe;plane_x;plane_y;level\n" +
+        "minha;R;p;V60;0;15;0;0;0;mg-30k;não;;;iniciante",
+    });
+    expect(messages(report)).toMatch(/recipe id "minha" is reserved/);
+  });
 });
 
 describe("recipe / concentrate agreement", () => {

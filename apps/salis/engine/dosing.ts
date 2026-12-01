@@ -128,8 +128,11 @@ export interface ComputeRecipeInput {
    *
    * The importer rejects both shapes. A future custom-recipe builder (S6) must
    * enforce the same rule before calling this.
+   *
+   * Only the fields the calculation reads: a preset `Recipe` satisfies it, and
+   * a custom recipe (`computeFromDoses`) need not invent a name or a promise.
    */
-  recipe: Recipe;
+  recipe: DosingRecipe;
   baseWater: BaseWater;
   /** Any superset of the concentrates the recipe references. */
   concentrates: Concentrate[];
@@ -138,6 +141,12 @@ export interface ComputeRecipeInput {
   drops_per_ml: number;
   volume_l: number;
 }
+
+/** What `computeRecipe` reads of a recipe. `plane` matters only as an override. */
+export type DosingRecipe = Pick<
+  Recipe,
+  "id" | "concentrate_ids" | "targets" | "plane_is_override" | "espresso_safe"
+> & { plane?: PlanePoint };
 
 export interface RecipeResult {
   recipe_id: string;
@@ -216,6 +225,53 @@ export function planeFor(ions: IonProfile): PlanePoint {
   const y = (gh - 80) / 80;
 
   return { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
+}
+
+/** The SCA core zone, in ppm as CaCO3. Only the bounds the plane can show are used. */
+const SCA_GH_MIN = 50;
+const SCA_GH_MAX = 175;
+const SCA_KH_MIN = 40;
+
+/**
+ * The SCA core zone (GH 50–175, KH 40–75 as CaCO3) as a polygon on the plane:
+ * every point a water inside that box CAN land on.
+ *
+ * The plane's axes are not GH and KH, so the box is not a rectangle here:
+ *
+ * - **y is exact.** y depends on GH alone, so the zone spans GH 50 → y −0,375 up
+ *   to GH 175 → y +1,19, clamped to the top edge like any real water.
+ * - **x is a reach, not a band.** x also depends on sodium and calcium share,
+ *   and the SCA box constrains neither. At a given GH the RIGHTMOST reachable x
+ *   is the least buffer (KH 40), no sodium and all-calcium hardness — that is
+ *   the right edge, computed by `planeFor` itself so it cannot drift from the
+ *   formula. The LEFT edge is −1 at every height: `−Na/80` is unbounded inside
+ *   the box, so enough sodium pushes any in-box water to the sweet clamp. That
+ *   is also why KH 75 never shows: it moves points left, which sodium already
+ *   covers.
+ *
+ * So the tint is a neighbourhood, never a verdict: a point outside it is
+ * not SCA water (up to the sampling error noted below); a point inside can be. Fixing sodium and calcium
+ * share at an assumed value instead would draw a tidier shape that excludes
+ * real SCA waters: with Na = 0 and Ca share 0,5, Encorpada (GH 153, KH 61 —
+ * inside the box) plots at x −0,15, left of that shape's 0,03 floor, because
+ * its NaHCO3 carries sodium.
+ *
+ * ponytail: sampled every 5 GH (26 vertices). The true edge is concave, so the
+ * chords sit a hair inside it between vertices — invisible at chart size.
+ */
+export function scaZoneOutline(): PlanePoint[] {
+  const rightEdge: PlanePoint[] = [];
+  for (let gh = SCA_GH_MIN; gh <= SCA_GH_MAX; gh += 5) {
+    rightEdge.push(
+      planeFor({
+        Ca: gh / ionAsCaCO3Factor("Ca"),
+        HCO3: SCA_KH_MIN / ionAsCaCO3Factor("HCO3"),
+      })
+    );
+  }
+  const bottom = rightEdge[0].y;
+  const top = rightEdge[rightEdge.length - 1].y;
+  return [{ x: -1, y: bottom }, ...rightEdge, { x: -1, y: top }];
 }
 
 /**
@@ -368,11 +424,113 @@ export function computeRecipe(input: ComputeRecipeInput): RecipeResult {
     gh_caco3: gh,
     kh_caco3: kh,
     tds_estimate: tdsEstimate(ions),
-    plane: recipe.plane_is_override ? recipe.plane : planeFor(ions),
+    plane: recipe.plane_is_override && recipe.plane ? recipe.plane : planeFor(ions),
     plane_is_override: recipe.plane_is_override,
     espresso_safe: espressoSafe,
     warnings,
     input,
+  };
+}
+
+/** One bottle of a custom recipe (S6): millilitres of concentrate per litre of water. */
+export interface Dose {
+  concentrate_id: string;
+  ml_per_l: number;
+}
+
+/**
+ * S6 · the targets a set of doses reaches on top of a starting water — the
+ * bridge that lets a drops-based custom recipe run through `computeRecipe`, so
+ * its rows, spectator ions, GH/KH, guards and plane come from the one code path
+ * every preset uses. No second copy of the yield maths:
+ *
+ *   added [mg/L] = ml_per_l × ion_mg_per_ml   (the inverse of computeRecipe's
+ *                                              ml = delta × V / ion_mg_per_ml)
+ *   target       = base + added
+ *
+ * so `computeRecipe` recovers `delta = target − base = added` exactly, at any
+ * volume and dropper. Base-relative on purpose: a dose is what goes into the
+ * jug, and the jug starts from whatever water the student has.
+ *
+ * A dose whose concentrate content no longer ships is NOT silently skipped: it
+ * comes back in `unavailable`, so the caller can say so (the device keeps the
+ * dose; a later content import may bring the bottle back).
+ *
+ * PRECONDITION (the same as `ComputeRecipeInput`'s): at most one dose per
+ * target ion. The device store's gate enforces it before a dose reaches here.
+ */
+export function targetsFromDoses(
+  doses: readonly Dose[],
+  concentrates: readonly Concentrate[],
+  baseWater: BaseWater
+): { targets: IonProfile; available: Dose[]; unavailable: Dose[] } {
+  const byId = new Map(concentrates.map((c) => [c.id, c]));
+  const targets: IonProfile = {};
+  const available: Dose[] = [];
+  const unavailable: Dose[] = [];
+  for (const dose of doses) {
+    const concentrate = byId.get(dose.concentrate_id);
+    if (!concentrate) {
+      unavailable.push(dose);
+      continue;
+    }
+    available.push(dose);
+    const ion = concentrate.ion;
+    targets[ion] =
+      (targets[ion] ?? baseWater.ions[ion] ?? 0) +
+      Math.max(0, dose.ml_per_l) * concentrate.ion_mg_per_ml;
+  }
+  return { targets, available, unavailable };
+}
+
+export interface ComputeFromDosesInput extends Omit<ComputeRecipeInput, "recipe"> {
+  /** Identifies the result (`RecipeResult.recipe_id`). */
+  id: string;
+  /** In mixing order, at most one per target ion. */
+  doses: readonly Dose[];
+}
+
+export interface DosesResult extends RecipeResult {
+  /** Doses whose concentrate content no longer ships — excluded from the maths. */
+  unavailable: Dose[];
+}
+
+/**
+ * S6 · a custom recipe — doses in, the same `RecipeResult` a preset gets out.
+ *
+ * Differences from a preset, both deliberate:
+ *  - **The plane is always the formula's** (docs/01 § Plane coordinates:
+ *    "Custom recipes always use the formula"). There is no override to take.
+ *  - **Never espresso-safe.** Juliana's flag certifies HER water; a student who
+ *    moved the drops has left the envelope she checked, so there is no flag to
+ *    pass the chloride rule with.
+ *  - **Nothing is "covered by the base water".** For a preset, a target the
+ *    starting water already meets means "this bottle has nothing to do". For a
+ *    dose, zero means the student set it to zero — it is still their row, at 0,
+ *    and saying "já presente" about it would be a lie.
+ */
+export function computeFromDoses(input: ComputeFromDosesInput): DosesResult {
+  const { id, doses, ...rest } = input;
+  const { targets, available, unavailable } = targetsFromDoses(
+    doses,
+    rest.concentrates,
+    rest.baseWater
+  );
+  const result = computeRecipe({
+    ...rest,
+    recipe: {
+      id,
+      concentrate_ids: available.map((dose) => dose.concentrate_id),
+      targets,
+      plane_is_override: false,
+      espresso_safe: false,
+    },
+  });
+  return {
+    ...result,
+    rows: result.rows.map((row) => ({ ...row, covered_by_base: false })),
+    warnings: result.warnings.filter((warning) => warning.code !== "base_water_covers"),
+    unavailable,
   };
 }
 
@@ -412,6 +570,10 @@ export function applySubstitution(
     (concentrate) => concentrate.mineral_id === equivalence.to_mineral_id
   );
   if (!substitute) return result;
+  // The substitute's bottle is already a row of this recipe: swapping would
+  // put it in twice and dose its ion twice over — `ComputeRecipeInput`'s
+  // one-concentrate-per-ion precondition. A no-op, like every refused swap.
+  if (result.rows.some((row) => row.concentrate_id === substitute.id)) return result;
 
   // Keep the mixing order: the substitute takes the original's slot.
   const concentrateIds = input.recipe.concentrate_ids.map((id) =>
@@ -430,13 +592,26 @@ export function applySubstitution(
     concentrates,
   });
 
+  // A recipe can need two swaps (both its Mg and its HCO3 bottle missing), and
+  // each call recomputes the rows from scratch — so the marks an earlier swap
+  // left must be carried over, or chaining forgets every swap but the last.
+  const earlierMarks = new Map(
+    result.rows.flatMap((row) =>
+      row.substituted_for_mineral_id
+        ? [[row.concentrate_id, row.substituted_for_mineral_id] as const]
+        : []
+    )
+  );
+
   return {
     ...recomputed,
-    rows: recomputed.rows.map((row) =>
-      row.concentrate_id === substitute.id
-        ? { ...row, substituted_for_mineral_id: equivalence.from_mineral_id }
-        : row
-    ),
+    rows: recomputed.rows.map((row) => {
+      const from =
+        row.concentrate_id === substitute.id
+          ? equivalence.from_mineral_id
+          : earlierMarks.get(row.concentrate_id);
+      return from ? { ...row, substituted_for_mineral_id: from } : row;
+    }),
     substitution: {
       from_mineral_id: equivalence.from_mineral_id,
       to_mineral_id: equivalence.to_mineral_id,

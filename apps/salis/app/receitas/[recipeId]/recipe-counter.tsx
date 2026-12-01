@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import {
   Sheet,
@@ -12,13 +13,22 @@ import {
 } from "@crivelo/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@crivelo/ui/toggle-group";
 import { cn } from "@crivelo/ui/lib/utils";
-import { computeRecipe, type DoseRow } from "@/engine/dosing";
+import type { DoseRow } from "@/engine/dosing";
 import type { BaseWater, IonKey, IonProfile, Recipe } from "@/engine/types";
 import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
 import { content } from "../../content";
-import { setWaterMl, useDeviceStore } from "../../device-store";
+import {
+  baseWaterOf,
+  setBaseWater,
+  setSubstitution,
+  setWaterMl,
+  useDeviceStore,
+} from "../../device-store";
+import { Formula } from "../../formula";
+import { SensoryPlane } from "../../sensory-plane";
 import { Num, Quantities } from "../../quantities";
+import { StepButton } from "../../step-button";
 import { TopBar } from "../../top-bar";
 import {
   WATER_MAX_ML,
@@ -29,22 +39,18 @@ import {
   formatMgPerL,
   formatMl,
   formatWhole,
+  isMissing,
   rowNoteKind,
   stepWaterMl,
 } from "./format";
-import { recipeWarningTexts, rowWarningText } from "./warnings";
-
-/**
- * Juliana's starting water, until RMP-261 turns it into a chip.
- *
- * The importer REQUIRES a `destilada` entry with every ion at zero and refuses
- * to write `content.json` without one (`scripts/import-content.ts`), so this
- * lookup cannot miss on a content file that exists at all — the fallback is
- * there to narrow the type, not to express a policy.
- */
-const BASE_WATER: BaseWater =
-  content.base_waters.find((water) => water.id === "destilada") ??
-  content.base_waters[0];
+import {
+  substitutionNote,
+  substitutionOffer,
+  recipeAsChosen,
+} from "./substitution";
+import { RecipeWarnings } from "./recipe-warnings";
+import { rowWarningText } from "./warnings";
+import { EspressoBadge } from "../espresso-badge";
 
 /** Row identity needs the salt's full name; the dose rows carry only its id. */
 const MINERAL_NAME_BY_ID = new Map(
@@ -63,8 +69,13 @@ const SHELF_LIFE_DAYS_BY_ID = new Map(
   ]),
 );
 
-/** The ion sheet's reading order (`docs/01-v1-plan.md` § Screens, S2). */
-const ION_ORDER: IonKey[] = ["Ca", "Mg", "HCO3", "Na", "K", "Cl", "SO4", "citrate"];
+/**
+ * The ion sheet's rows (`docs/01-v1-plan.md` § Screens, S2): the plan's seven,
+ * ALWAYS listed — a 0 is an answer ("no sodium in this jug"), a missing row is
+ * a question. Citrate is no part of the seven and only appears when a salt
+ * actually carries it.
+ */
+const SHEET_IONS: IonKey[] = ["Ca", "Mg", "HCO3", "Na", "K", "Cl", "SO4"];
 
 /**
  * S2 · Receita — the counter screen, and the one the whole app exists for.
@@ -91,15 +102,14 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   const { state, loaded } = useDeviceStore();
 
   const waterMl = clampWaterMl(state.water_ml);
-  const result = computeRecipe({
-    recipe,
-    baseWater: BASE_WATER,
-    concentrates: content.concentrates,
-    minerals: content.minerals,
-    guards: content.guards,
-    drops_per_ml: state.drops_per_ml,
-    volume_l: waterMl / 1000,
-  });
+  const owned = new Set(state.owned_concentrate_ids);
+  const baseWater = baseWaterOf(state);
+  // RMP-260: the swaps the student chose, re-applied on every render from the
+  // device store — the same call S3 makes, so both screens dose one jug. The
+  // engine recomputes the swapped row from the substitute's own ion yield.
+  const result = recipeAsChosen(recipe, state);
+  const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
+  const espressoOk = loaded && result.espresso_safe;
 
   // `loaded` is false on the hydration render, where the store still holds the
   // server defaults — an empty shelf. Ownership is therefore UNKNOWN, not
@@ -116,38 +126,44 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   // The drop counts are NOT gated this way: they are the reason the screen
   // exists, and the default volume they are computed at is the one the course
   // teaches with.
-  const owned = new Set(state.owned_concentrate_ids);
   const haveConcentrate = (concentrateId: string) =>
     loaded ? owned.has(concentrateId) : null;
-
-  // Every warning the engine raised, in Juliana's Portuguese and split by the
-  // scope the copy module declares (`./warnings.ts`): the recipe's own warnings
-  // go in the list under the summary, and the row-scoped ones are handed to the
-  // row they describe. A student doses row by row, so a flag about one bottle
-  // three sections further down is a flag they will not read.
-  const recipeWarnings = recipeWarningTexts(result.warnings);
 
   return (
     <>
       <TopBar
         title={recipe.name_pt}
-        subtitle={`Para ${formatWhole(waterMl)} mL`}
+        // "com substituição" rides on the subtitle, not the <h1>: the title
+        // truncates at 390 px and the marker is the part that would go.
+        subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
         backHref="/receitas"
         // NO rightAction. The wireframe shows `⋯` there, but the only thing it
-        // would hold is "Salvar como minha receita" (RMP-264), and a control
-        // that goes nowhere is worse than no control — the same call S1 made.
+        // would hold is "Salvar como minha receita", which sits under Modo
+        // preparo instead (RMP-264) — one item does not need a menu.
       />
       <div className="flex flex-col gap-6 px-gutter pt-1 pb-8">
         <div className="flex flex-col gap-1">
           <p className="text-pretty text-body text-fg-2">{recipe.promise_pt}</p>
-          {recipe.methods.length > 0 && (
-            <p className="text-body-sm text-fg-3">
-              {recipe.methods.join(", ")}.
-            </p>
+          {/* The badge rides with the methods: both say what the water is
+              for. `loaded`-gated like the card's — before the store is read the
+              swaps are unknown, and a swap can remove the badge. */}
+          {(recipe.methods.length > 0 || espressoOk) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {recipe.methods.length > 0 && (
+                <p className="text-body-sm text-fg-3">
+                  {recipe.methods.join(", ")}.
+                </p>
+              )}
+              {espressoOk && <EspressoBadge />}
+            </div>
           )}
         </div>
 
-        <WaterStepper waterMl={waterMl} />
+        {/* Where the handoff's RecipeDetailScreen puts it: full width under
+            the promise, the other presets as ghosts for context. */}
+        <SensoryPlane focus={recipe} recipes={content.recipes} />
+
+        <WaterStepper waterMl={waterMl} baseWater={baseWater} />
 
         <section className="flex flex-col gap-2.5">
           <h2 className="text-h3 font-semibold text-fg">Concentrados</h2>
@@ -155,8 +171,10 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
             {result.rows.map((row) => (
               <li key={row.concentrate_id}>
                 <DoseRowCard
+                  recipeId={recipe.id}
                   row={row}
                   have={haveConcentrate(row.concentrate_id)}
+                  owned={owned}
                   preparedOn={state.prepared_on[row.concentrate_id]}
                   warning={rowWarningText(result.warnings, row.concentrate_id)}
                 />
@@ -166,35 +184,30 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
         </section>
 
         <Summary
+          baseWater={baseWater}
           gh={result.gh_caco3}
           kh={result.kh_caco3}
           ions={result.ions}
           tds={result.tds_estimate}
         />
 
-        {recipeWarnings.length > 0 && (
-          <ul className="flex flex-col gap-2">
-            {recipeWarnings.map((copy) => (
-              <li
-                key={copy}
-                className="rounded-md bg-warning-soft px-4 py-2.5 text-body-sm text-warning-ink"
-              >
-                <Quantities text={copy} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <RecipeWarnings warnings={result.warnings} />
 
         <MixingOrder rows={result.rows} />
 
-        {/* RMP-257 builds `/receitas/[recipeId]/preparo` (S3 · Modo preparo).
-            Until it lands this button 404s — deliberately, so the route is
-            already wired and the screen is the only thing missing.
-            "Salvar como minha receita" is RMP-264 and is not rendered: the S6
-            builder and the store field it would write do not exist yet. */}
-        <Button asChild size="lg" className="h-tap-min w-full text-body">
-          <Link href={`/receitas/${recipe.id}/preparo`}>Modo preparo</Link>
-        </Button>
+        <div className="flex flex-col items-center gap-1">
+          <Button asChild size="lg" className="h-tap-min w-full text-body">
+            <Link href={`/receitas/${recipe.id}/preparo`}>Modo preparo</Link>
+          </Button>
+          {/* The wireframe's quiet second action: S6 seeded from this jug. */}
+          <Link
+            href={`/receitas/minha#base=${recipe.id}`}
+            scroll={false}
+            className="flex min-h-tap-min items-center px-2 text-body-sm font-semibold text-link"
+          >
+            Salvar como minha receita
+          </Link>
+        </div>
       </div>
     </>
   );
@@ -214,7 +227,13 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
  * it is correct either way, and all a student loses is two taps on the next
  * launch. A toast on every press of + would cost more than that.
  */
-function WaterStepper({ waterMl }: { waterMl: number }) {
+function WaterStepper({
+  waterMl,
+  baseWater,
+}: {
+  waterMl: number;
+  baseWater: BaseWater;
+}) {
   return (
     <section
       aria-labelledby="water-heading"
@@ -230,10 +249,10 @@ function WaterStepper({ waterMl }: { waterMl: number }) {
 
       <div className="flex items-center gap-3">
         <StepButton
-          direction={-1}
-          waterMl={waterMl}
+          icon="minus"
           label="Diminuir água"
           disabled={waterMl <= WATER_MIN_ML}
+          onClick={() => setWaterMl(stepWaterMl(waterMl, -1))}
         />
         {/* aria-live: the number changes under the student's finger and the
             buttons that change it keep focus, so nothing else would announce
@@ -248,10 +267,10 @@ function WaterStepper({ waterMl }: { waterMl: number }) {
           <span className="font-mono text-data-md text-fg-2">mL</span>
         </p>
         <StepButton
-          direction={1}
-          waterMl={waterMl}
+          icon="plus"
           label="Aumentar água"
           disabled={waterMl >= WATER_MAX_ML}
+          onClick={() => setWaterMl(stepWaterMl(waterMl, 1))}
         />
       </div>
 
@@ -292,34 +311,83 @@ function WaterStepper({ waterMl }: { waterMl: number }) {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+
+      <BaseWaterPicker baseWater={baseWater} />
     </section>
   );
 }
 
-/** One end of the stepper. 48 px, tonal, with the handoff's icon-press scale. */
-function StepButton({
-  direction,
-  waterMl,
-  label,
-  disabled,
-}: {
-  direction: 1 | -1;
-  waterMl: number;
-  /** pt-BR: it is read aloud. */
-  label: string;
-  disabled: boolean;
-}) {
+/**
+ * RMP-261 · the starting water: a chip that names it and opens Juliana's
+ * profiles. The wireframe's "Partida (destilada / RO ▾)", one line under the
+ * volume, because both say what goes into the jug before any drop does.
+ *
+ * A sheet, not inline chips: each profile carries her `source` note ("Valores
+ * variam por lote."), which is the reason to trust — or doubt — the numbers,
+ * and three chips with a sentence each do not fit a 390 px row.
+ *
+ * Global, from the device store (`base_water_id`): what the student buys is a
+ * property of their kitchen, not of a recipe, and S3 reads the same field.
+ */
+function BaseWaterPicker({ baseWater }: { baseWater: BaseWater }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => setWaterMl(stepWaterMl(waterMl, direction))}
-      className="size-12 shrink-0 bg-brand-soft text-brand-soft-ink hover:bg-brand-soft/80 active:scale-[.94]"
-    >
-      <Glyph name={direction > 0 ? "plus" : "minus"} className="size-5" />
-    </Button>
+    <div className="flex items-center justify-between gap-3">
+      <span id="base-water-label" className="text-body-sm text-fg-2">
+        Água de partida
+      </span>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger
+          aria-describedby="base-water-label"
+          className="flex min-h-tap-min min-w-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong px-3.5 text-body-sm font-semibold text-fg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring"
+        >
+          <span className="truncate">{baseWater.name_pt}</span>
+          <Glyph name="chevron-down" className="size-4 shrink-0 text-fg-3" />
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          closeLabel="Fechar"
+          className="mx-auto max-w-content gap-0 rounded-t-sheet bg-surface pb-8"
+        >
+          <SheetHeader className="gap-1 px-4 pb-2">
+            <SheetTitle className="text-h3 text-fg">Água de partida</SheetTitle>
+            <SheetDescription className="text-body-sm text-fg-2">
+              Os sais completam o que falta na água que você usa.
+            </SheetDescription>
+          </SheetHeader>
+          <ToggleGroup
+            type="single"
+            orientation="vertical"
+            value={baseWater.id}
+            // Radix clears the value when the active item is tapped again; a
+            // starting water is never "none", so an empty value just closes.
+            onValueChange={(next) => {
+              if (next) setBaseWater(next);
+              setOpen(false);
+            }}
+            aria-label="Água de partida"
+            className="w-full flex-col items-stretch gap-2 px-4"
+          >
+            {content.base_waters.map((water) => (
+              <ToggleGroupItem
+                key={water.id}
+                value={water.id}
+                // hover re-stated with house tokens: the shared Toggle's
+                // `hover:bg-muted` is a shadcn alias that reads as a grey slab.
+                className="h-auto min-h-tap-min flex-col items-start gap-0.5 rounded-lg first:rounded-lg last:rounded-lg border border-border px-4 py-3 text-left whitespace-normal hover:bg-surface-sunken data-[state=on]:border-mineral data-[state=on]:bg-mineral-soft data-[state=on]:hover:bg-mineral-soft"
+              >
+                <span className="text-body font-semibold text-fg">
+                  {water.name_pt}
+                </span>
+                <span className="text-pretty text-body-sm font-normal text-fg-3">
+                  {water.source}
+                </span>
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </SheetContent>
+      </Sheet>
+    </div>
   );
 }
 
@@ -338,12 +406,17 @@ function StepButton({
  * emptied: a student who is one bottle short still gets to make the other two.
  */
 function DoseRowCard({
+  recipeId,
   row,
   have,
+  owned,
   preparedOn,
   warning,
 }: {
+  recipeId: string;
   row: DoseRow;
+  /** The shelf, for the substitution offer. */
+  owned: ReadonlySet<string>;
   /** `null` before the device state loads: neither owned nor missing. */
   have: boolean | null;
   /**
@@ -355,8 +428,9 @@ function DoseRowCard({
   warning: string | undefined;
 }) {
   // Only a KNOWN absence dims the row and dashes it. Unknown reads as the plain
-  // card, which claims nothing either way.
-  const missing = have === false;
+  // card, which claims nothing either way — and a row the base water covers
+  // needs no bottle at all (RMP-261).
+  const missing = isMissing(have, row.covered_by_base);
   const leadsWithMl = row.display === "ml";
 
   return (
@@ -377,7 +451,9 @@ function DoseRowCard({
       )}
     >
       <div className="flex min-h-tap-min items-center gap-3.5 px-4 py-3.5">
-        <Vial have={have} />
+        {/* A covered row's unowned bottle is not missing, so its vial claims
+            nothing (the neutral state) rather than the dashed empty tube. */}
+        <Vial have={have === false && !missing ? null : have} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* label_pt verbatim, not through a <Formula>: docs/03 defines it as
               what the student writes on the bottle, and the row has to match
@@ -390,10 +466,24 @@ function DoseRowCard({
           >
             <Quantities text={row.label_pt} />
           </span>
-          <span className="truncate text-body-sm text-fg-3">
+          {/* Wraps to two lines: "Sulfato de magnésio (sal de Epsom)" is the
+              salt's name, and the end of it is the part a cut would lose. */}
+          <span className="line-clamp-2 text-body-sm text-fg-3">
             {MINERAL_NAME_BY_ID.get(row.mineral_id)}
           </span>
+          {/* Its own line, as on S3: beside the label or the name it truncated
+              one of them, and both say which bottle this is. */}
+          {row.substituted_for_mineral_id && (
+            <span className="text-body-sm text-fg-3">(substituto)</span>
+          )}
         </div>
+        {row.covered_by_base ? (
+          // RMP-261: nothing to measure, so no number leads — "0,00 mL" over
+          // "0 gotas" reads as a dose. The note band below says which ion.
+          <p className="shrink-0 text-body-sm font-semibold text-fg-2">
+            Já presente
+          </p>
+        ) : (
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <p className="flex items-baseline gap-1">
             <span className="font-mono text-data-lg font-medium text-fg">
@@ -410,10 +500,20 @@ function DoseRowCard({
             {leadsWithMl ? dropsUnit(row.drops) : "mL"}
           </p>
         </div>
+        )}
       </div>
 
+      {row.substituted_for_mineral_id && (
+        <SwapNote
+          recipeId={recipeId}
+          fromMineralId={row.substituted_for_mineral_id}
+          toMineralId={row.mineral_id}
+        />
+      )}
       <RowNote
+        recipeId={recipeId}
         row={row}
+        owned={owned}
         missing={missing}
         preparedOn={preparedOn}
         warning={warning}
@@ -465,12 +565,16 @@ function DoseRowCard({
  * numbers row), not with an invisible box.
  */
 function RowNote({
+  recipeId,
   row,
+  owned,
   missing,
   preparedOn,
   warning,
 }: {
+  recipeId: string;
   row: DoseRow;
+  owned: ReadonlySet<string>;
   missing: boolean;
   preparedOn: string | undefined;
   warning: string | undefined;
@@ -497,8 +601,38 @@ function RowNote({
   const shape =
     "flex min-h-tap-min items-center gap-2 px-4 py-2.5 text-body-sm";
 
-  // The only way out of a missing row in this phase. RMP-260 adds the in-row
-  // substitution offer ("Usar NaHCO₃"), for the equivalences Juliana authored.
+  // RMP-260: a missing row whose mineral has one of Juliana's equivalences, with
+  // the substitute on the shelf, offers the swap IN the row — her note under
+  // it — instead of the prep CTA (`docs/01-v1-plan.md` § Linha apagada: one of
+  // two offers). The one exception to the band's single line: the note is the
+  // whole reason to trust the swap, so it wraps rather than truncates. It is
+  // Juliana's fixed text, so the height does not move with the volume.
+  const offer = kind === "missing" ? substitutionOffer(row.mineral_id, owned) : null;
+  if (offer) {
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          setSubstitution(recipeId, row.mineral_id, offer.rule.to_mineral_id)
+        }
+        className={cn(
+          shape,
+          "w-full cursor-pointer bg-warning-soft text-left text-warning-ink",
+          "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring",
+        )}
+      >
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-semibold">
+            Usar <Formula formula={offer.mineral.formula} />
+          </span>
+          <span className="text-pretty">{offer.rule.note_pt}</span>
+        </span>
+        <Glyph name="chevron-right" className="size-4.5 shrink-0" />
+      </button>
+    );
+  }
+
+  // No substitute on the shelf: the prep recipe is the way out.
   if (kind === "missing") {
     return (
       <Link
@@ -584,6 +718,43 @@ function RowNote({
 }
 
 /**
+ * A swapped row's own band (RMP-260): Juliana's note on what changes in the
+ * cup, and the way back. Its OWN element, above the row's note band rather
+ * than one of its kinds — a substitute has its own ion yield, which is exactly
+ * when `high_drop_count` can newly fire, and its own bottle's shelf life. The
+ * swap must never be the reason a warning or a prep date goes unseen, so both
+ * bands render.
+ */
+function SwapNote({
+  recipeId,
+  fromMineralId,
+  toMineralId,
+}: {
+  recipeId: string;
+  fromMineralId: string;
+  toMineralId: string;
+}) {
+  return (
+    <div className="flex min-h-tap-min items-center gap-2 bg-surface-sunken py-2.5 pr-2 pl-4 text-body-sm text-fg-2">
+      {/* Wraps rather than truncates: her note is fixed content, so the band's
+          height cannot move with the volume or the dropper — and the end of
+          the note ("adiciona sódio") is the part that matters. */}
+      <span className="flex-1 text-pretty">
+        {substitutionNote(fromMineralId, toMineralId)}
+      </span>
+      <button
+        type="button"
+        aria-label="Desfazer substituição"
+        onClick={() => setSubstitution(recipeId, fromMineralId, null)}
+        className="-my-2.5 flex min-h-tap-min shrink-0 cursor-pointer items-center px-2 font-semibold text-link focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+      >
+        Desfazer
+      </button>
+    </div>
+  );
+}
+
+/**
  * The ONE summary line: GH and KH as ppm CaCO3, with the individual ions a tap
  * away.
  *
@@ -593,11 +764,13 @@ function RowNote({
  * strip, not a spreadsheet.
  */
 function Summary({
+  baseWater,
   gh,
   kh,
   ions,
   tds,
 }: {
+  baseWater: BaseWater;
   gh: number;
   kh: number;
   ions: IonProfile;
@@ -626,11 +799,15 @@ function Summary({
                 Íons na água pronta
               </SheetTitle>
               <SheetDescription className="text-body-sm text-fg-2">
-                Em mg/L do íon. Inclui os íons que vêm junto com cada sal.
+                Em mg/L do íon. Soma a água de partida e o que cada sal
+                adiciona, com os íons que vêm junto.
               </SheetDescription>
             </SheetHeader>
             <dl className="px-4">
-              {ION_ORDER.filter((ion) => (ions[ion] ?? 0) > 0).map((ion) => (
+              {[
+                ...SHEET_IONS,
+                ...((ions.citrate ?? 0) > 0 ? (["citrate"] as const) : []),
+              ].map((ion) => (
                 <div
                   key={ion}
                   className="flex items-baseline justify-between gap-4 border-b border-divider py-2.5 last:border-b-0"
@@ -650,7 +827,19 @@ function Summary({
               <span className="font-mono text-data-sm text-fg">
                 <Num>{formatWhole(tds)}</Num> mg/L
               </span>
-              . É uma estimativa da soma dos íons. Não compare com um medidor.
+              . É uma estimativa da soma dos íons acima. Não compare com um
+              medidor.
+              {/* RMP-261: a bottle's label lists only the five ions
+                  `base_waters` carries, so with one selected the Cl, SO4 and
+                  TDS figures above are the salts' alone. Destilada has
+                  nothing to leave out. */}
+              {Object.keys(baseWater.ions).length > 0 && (
+                <>
+                  {" "}O rótulo da água informa só Ca, Mg, HCO<Sub>3</Sub>, Na
+                  e K. Por isso Cl, SO<Sub>4</Sub> e o TDS deixam de fora o
+                  resto do que vem na garrafa.
+                </>
+              )}
             </p>
           </SheetContent>
         </Sheet>
@@ -794,7 +983,7 @@ function IonLabel({ ion }: { ion: IonKey }) {
 }
 
 /**
- * The four glyphs this screen needs, from the handoff's Lucide subset.
+ * The five glyphs this screen needs, from the handoff's Lucide subset.
  *
  * Not added to `app/icons.tsx`: that map is the navigation frame's, shared with
  * screens other sub-issues own. Decorative in every use here — each control
@@ -807,9 +996,8 @@ function IonLabel({ ion }: { ion: IonKey }) {
  * and Unicode pictographs as icons, so the plan's `⚠` is drawn, not typed.
  */
 const GLYPH_PATHS = {
-  minus: "M5 12h14",
-  plus: "M5 12h14M12 5v14",
   "chevron-right": "m9 18 6-6-6-6",
+  "chevron-down": "m6 9 6 6 6-6",
   "triangle-alert":
     "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
 } satisfies Record<string, string>;

@@ -5,6 +5,7 @@ import {
   computeRecipe,
   hardnessAsCaCO3,
   planeFor,
+  scaZoneOutline,
   type ComputeRecipeInput,
 } from "../dosing.ts";
 import type {
@@ -448,6 +449,43 @@ describe("substitution KHCO3 → NaHCO3", () => {
     );
     expect(withSulfate.espresso_safe).toBe(true);
   });
+
+  it("is a no-op when the substitute's bottle is already a row — no duplicate", () => {
+    // Synthetic: the importer rejects two HCO3 rows, but a custom recipe (S6)
+    // or a hand-built input must not get one doubled by a swap either.
+    const both = computeRecipe(
+      input({
+        recipe: recipe("r", { HCO3: 30 }, [khco3.id, nahco3.id]),
+        concentrates: [khco3, nahco3],
+      })
+    );
+    expect(applySubstitution(both, rule, [nahco3])).toBe(both);
+  });
+
+  it("keeps an earlier swap's mark when a second swap is chained", () => {
+    const cacl2 = concentrateAtIonPpm("ca-30k", MINERALS.calcium_chloride, 30_000);
+    const caso4 = concentrateAtIonPpm("caso4-30k", MINERALS.gypsum, 30_000);
+    const both = computeRecipe(
+      input({
+        recipe: recipe("r", { Ca: 25, HCO3: 30 }, [cacl2.id, khco3.id]),
+        concentrates: [cacl2, khco3],
+      })
+    );
+    const once = applySubstitution(both, rule, [nahco3, caso4]);
+    const twice = applySubstitution(
+      once,
+      {
+        from_mineral_id: MINERALS.calcium_chloride.id,
+        to_mineral_id: MINERALS.gypsum.id,
+        note_pt: "Menos corpo, mais clareza.",
+      },
+      [nahco3, caso4]
+    );
+    expect(twice.rows.map((row) => row.substituted_for_mineral_id)).toEqual([
+      MINERALS.calcium_chloride.id,
+      MINERALS.khco3.id,
+    ]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -619,6 +657,48 @@ describe("sensory plane", () => {
     );
     expect(result.plane).toEqual({ x: 0.42, y: -0.17 });
     expect(result.plane_is_override).toBe(true);
+  });
+});
+
+describe("SCA zone on the plane", () => {
+  const outline = scaZoneOutline();
+
+  it("spans GH 50 to the top edge, and reaches the sweet clamp on the left", () => {
+    const ys = outline.map((p) => p.y);
+    expect(Math.min(...ys)).toBeCloseTo(-0.375, 10); // GH 50
+    expect(Math.max(...ys)).toBe(1); // GH 175 clamps
+    expect(outline[0].x).toBe(-1);
+    expect(outline[outline.length - 1].x).toBe(-1);
+  });
+
+  it("puts the right edge where the least buffered, all-calcium water lands", () => {
+    // GH 80, KH 40, no sodium, Ca share 1: x = (0.5 − 0.5)/0.35 + 0.3 × 0.5.
+    expect(outline).toContainEqual({ x: expect.closeTo(0.15, 10), y: 0 });
+  });
+
+  it("contains every sampled water inside the SCA box, whatever its sodium or calcium share", () => {
+    // GH on the outline's own 5-ppm vertices, so the containment check is an
+    // exact comparison against the vertex at the same height.
+    for (const gh of [50, 80, 100, 125, 150, 175]) {
+      for (const kh of [40, 55, 75]) {
+        for (const na of [0, 10, 40]) {
+          for (const caShare of [0, 0.5, 1]) {
+            const p = planeFor({
+              Ca: (gh * caShare) / ionAsCaCO3Factor("Ca"),
+              Mg: (gh * (1 - caShare)) / ionAsCaCO3Factor("Mg"),
+              HCO3: kh / ionAsCaCO3Factor("HCO3"),
+              Na: na,
+            });
+            // Several vertices share y = 1 (GH 160–175 all clamp there); the
+            // edge at that height is the rightmost of them.
+            const edgeX = Math.max(
+              ...outline.filter((v) => Math.abs(v.y - p.y) < 1e-9).map((v) => v.x)
+            );
+            expect(p.x, `GH ${gh} KH ${kh} Na ${na}`).toBeLessThanOrEqual(edgeX + 1e-9);
+          }
+        }
+      }
+    }
   });
 });
 

@@ -4,25 +4,22 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
-import { computeRecipe, type DoseRow } from "@/engine/dosing";
-import type { BaseWater, Recipe } from "@/engine/types";
+import type { DoseRow } from "@/engine/dosing";
+import type { Recipe } from "@/engine/types";
 import { content } from "../../../content";
-import { useDeviceStore } from "../../../device-store";
+import { baseWaterOf, useDeviceStore } from "../../../device-store";
 import { Num, Quantities } from "../../../quantities";
 import { TopBar } from "../../../top-bar";
-import { clampWaterMl, dropsUnit, formatMl, formatWhole } from "../format";
+import {
+  clampWaterMl,
+  dropsUnit,
+  formatMl,
+  formatWhole,
+  isJugReady,
+  isMissing,
+} from "../format";
+import { recipeAsChosen } from "../substitution";
 import { rowWarningText } from "../warnings";
-
-/**
- * Juliana's starting water, until RMP-261 turns it into a chip.
- *
- * DUPLICATED verbatim from S2 (`../recipe-counter.tsx`), pending extraction to
- * a shared module. Both screens must dose against the same base water; the
- * extraction has to touch S2, which another open PR owns.
- */
-const BASE_WATER: BaseWater =
-  content.base_waters.find((water) => water.id === "destilada") ??
-  content.base_waters[0];
 
 /**
  * The dose rows carry a mineral id; the tile wants the salt's full name.
@@ -82,22 +79,19 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
   useScreenWakeLock();
 
   const waterMl = clampWaterMl(state.water_ml);
-  const result = computeRecipe({
-    recipe,
-    baseWater: BASE_WATER,
-    concentrates: content.concentrates,
-    minerals: content.minerals,
-    guards: content.guards,
-    drops_per_ml: state.drops_per_ml,
-    volume_l: waterMl / 1000,
-  });
+  const owned = new Set(state.owned_concentrate_ids);
+  // RMP-261: the starting water S2's chip chose, from the same store field.
+  const baseWater = baseWaterOf(state);
+  // The swaps S2 applied (RMP-260), read from the same store entry with the
+  // same helper, so this jug is the one S2 showed.
+  const result = recipeAsChosen(recipe, state);
+  const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
 
   // `loaded` is false on the hydration render, where the store still holds the
   // server defaults — an empty shelf. Ownership is therefore UNKNOWN, not
   // false: `null` until the device has been read, exactly as S2 does it
   // (`../recipe-counter.tsx` § RecipeCounter). Defaulting to "missing" would
   // dim every tile for one frame on every cold launch.
-  const owned = new Set(state.owned_concentrate_ids);
   const haveConcentrate = (concentrateId: string) =>
     loaded ? owned.has(concentrateId) : null;
 
@@ -109,14 +103,15 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
         : [...prev, concentrateId],
     );
 
-  const allDosed =
-    result.rows.length > 0 && ticked.length === result.rows.length;
+  // A row the base water covers has nothing to dose, so it never waits on a
+  // tick (RMP-261) — otherwise a covered jug could never reach "Pronto".
+  const allDosed = isJugReady(result.rows, ticked);
 
   return (
     <>
       <TopBar
         title={recipe.name_pt}
-        subtitle={`Para ${formatWhole(waterMl)} mL`}
+        subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
         // The wireframe draws this control as ✕; it is a chevron here because
         // `TopBar` owns the back control's shape and every pushed screen in the
         // app uses the same one. It goes back to S2 rather than to the list:
@@ -124,7 +119,14 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
         backHref={`/receitas/${recipe.id}`}
       />
       <div className="flex flex-col gap-4 px-gutter pt-1 pb-8">
+        {/* Which water this jug assumes (RMP-261) — the first step of the
+            mixing order, and the one input S3 does not otherwise show. A body
+            line, not the subtitle: the bar truncates, and the water's name next
+            to "com substituição" would be the part that went. */}
         <p className="text-body-sm text-fg-2">
+          <Quantities
+            text={`Comece com ${formatWhole(waterMl)} mL de ${baseWater.name_pt}.`}
+          />{" "}
           Toque em cada concentrado depois de dosar.
         </p>
 
@@ -158,9 +160,20 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
           Agite 10 s. Pronto para usar.
         </p>
 
-        <Button asChild size="lg" className="h-tap-min w-full text-body">
-          <Link href={`/receitas/${recipe.id}`}>Concluir</Link>
-        </Button>
+        <div className="flex flex-col items-center gap-1">
+          <Button asChild size="lg" className="h-tap-min w-full text-body">
+            <Link href={`/receitas/${recipe.id}`}>Concluir</Link>
+          </Button>
+          {/* docs/01 journey step 7, "Água pronta": the link for advanced
+              users, into S6 seeded from this recipe (RMP-264). */}
+          <Link
+            href={`/receitas/minha#base=${recipe.id}`}
+            scroll={false}
+            className="flex min-h-tap-min items-center px-2 text-body-sm font-semibold text-link"
+          >
+            Salvar como minha receita
+          </Link>
+        </div>
       </div>
     </>
   );
@@ -237,9 +250,10 @@ function DoseTile({
   warning: string | undefined;
 }) {
   // Only a KNOWN absence dims the tile. Unknown reads as the plain tile, which
-  // claims nothing either way. A ticked tile has been dosed, so its success
-  // state wins: there is nothing left to warn about.
-  const missing = have === false && !done;
+  // claims nothing either way, and a covered row needs no bottle (RMP-261). A
+  // ticked tile has been dosed, so its success state wins: there is nothing
+  // left to warn about.
+  const missing = isMissing(have, row.covered_by_base) && !done;
   const leadsWithMl = row.display === "ml";
   // Bicarbonate goes in last, and the tile says so where the student is
   // looking. Read off the row's ION, not off a list of concentrate ids typed
@@ -247,6 +261,33 @@ function DoseTile({
   // one, this keeps telling the truth. The ORDER is the data's (see PrepMode);
   // this is only the label that names it.
   const last = row.ion === "HCO3";
+
+  // RMP-261: the starting water already holds this ion. Nothing to pour, so
+  // nothing to tick — a plain card, not a button, in S2's quiet note style.
+  if (row.covered_by_base) {
+    return (
+      <div className="flex w-full flex-col gap-2.5 rounded-lg border border-border bg-surface px-4 py-3.5">
+        <span className="flex w-full items-center gap-4">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-mono text-data-md font-medium text-fg-2">
+              <Quantities text={row.label_pt} />
+            </span>
+            <span className="line-clamp-2 text-body-sm text-fg-3">
+              {MINERAL_NAME_BY_ID.get(row.mineral_id)}
+            </span>
+          </span>
+          <span className="shrink-0 text-body-sm font-semibold text-fg-2">
+            Já presente
+          </span>
+        </span>
+        {warning !== undefined && (
+          <span className="block w-full truncate rounded-md bg-surface-sunken px-3 py-1.5 text-body-sm text-fg-2">
+            <Quantities text={warning} />
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <button
@@ -286,12 +327,25 @@ function DoseTile({
           </span>
           <span
             className={cn(
-              "truncate text-body-sm",
+              "line-clamp-2 text-body-sm",
               done ? "text-success-ink" : "text-fg-3",
             )}
           >
             {MINERAL_NAME_BY_ID.get(row.mineral_id)}
           </span>
+          {/* RMP-260: its own line, like "por último". Beside the label it
+              truncated the sticker; beside the name it truncated the salt
+              ("Bicarbonato d…") — and which bicarbonate is the whole point. */}
+          {row.substituted_for_mineral_id && (
+            <span
+              className={cn(
+                "text-body-sm",
+                done ? "text-success-ink" : "text-fg-3",
+              )}
+            >
+              (substituto)
+            </span>
+          )}
           {last && (
             <span
               className={cn(

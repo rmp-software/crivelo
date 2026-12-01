@@ -1,6 +1,6 @@
 {
-  "version": "2026-11-12",
-  "generated_at": "2026-11-12T15:30:17.519Z",
+  "version": "2026-12-01",
+  "generated_at": "2026-12-01T16:04:05.309Z",
   "minerals": [
     {
       "id": "mgso4-7h2o",
@@ -395,7 +395,7 @@
       "HCO3": 7.5,
       "Na": 1.2,
       "K": 1.7,
-      "source": "Rótulo (fonte Jacutinga-MG). CONFIANÇA MÉDIA — confirmar com foto do rótulo atual.",
+      "source": "Rótulo (fonte Jacutinga-MG). Confiança média. Confirmar com foto do rótulo atual.",
       "ions": {
         "Ca": 1.4,
         "Mg": 0.6,
