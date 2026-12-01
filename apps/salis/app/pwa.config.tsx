@@ -23,11 +23,21 @@ import type { PwaConfig } from "@crivelo/pwa";
  *
  * The asset's viewBox is the tight `8 2 32 43` crop around the glyph, kept here
  * so the drop fills its box the way the brand files draw it.
+ *
+ * **The mark is 32×43, NOT square, so the width is derived and never `size`.**
+ * `renderIcon` hands this callback one number for a square tile, and a browser
+ * would rescue `width = height` on a non-square viewBox via the default
+ * `preserveAspectRatio="xMidYMid meet"`. Satori does not implement that — it
+ * stretches the viewBox to whatever box it is given, so `width={size}` drew the
+ * drop 43/32 ≈ 34% too fat on every icon and on the iOS splash. `size` is the
+ * HEIGHT; the width follows the aspect, exactly as `app/salis-mark.tsx` does
+ * for the in-app chrome. The tile centres it either way (`renderIcon` uses a
+ * flex row with both axes centred), so a narrower child stays centred.
  */
 function SalisDrop({ size, color }: { size: number; color: string }) {
   return (
     <svg
-      width={size}
+      width={(size * 32) / 43}
       height={size}
       viewBox="8 2 32 43"
       fill="none"
@@ -78,9 +88,9 @@ export const salisPwa: PwaConfig = {
   // 0.62 reproduces `assets/app-icon.svg`'s lockup exactly, rather than being
   // eyeballed. That file scales the drop by 0.6921 about the tile centre in
   // 48-unit space, where the glyph is 41 units tall → 0.591 of the tile. Here
-  // the mark is an `8 2 32 43` viewBox fitted (meet) into an `iconScale` square,
-  // so the drop's height is 41/43 of that square: 0.62 × 41/43 = 0.591. Same
-  // drop, same size.
+  // `iconScale` sets the mark's HEIGHT (see SalisDrop — the width follows the
+  // 32:43 aspect), and the drop's ink is 41 of the viewBox's 43 vertical units,
+  // so 0.62 × 41/43 = 0.591. Same drop, same size.
   //
   // Maskable safe zone: the glyph's furthest ink from the tile centre is the
   // drop's tip/base, 20.5 viewBox units out → 20.5 × 0.62/43 = 0.296 of the
