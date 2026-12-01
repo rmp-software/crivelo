@@ -107,6 +107,33 @@ the shadcn bridge and the brand hues live under `--mineral*` / `--sweet*`.
 
 No backend in v1: static content JSON plus device-local state.
 
+**The dark theme is `:root[data-theme="dark"]`, NOT `prefers-color-scheme`.**
+Emulating the media query renders light and proves nothing — set
+`document.documentElement.dataset.theme = "dark"` to check a screen. And note
+**nothing in the app sets that attribute yet**, so every student currently sees the
+light palette whatever their phone is set to: the theme is complete, tokenised,
+verified, and unreachable. A toggle needs persistence plus a no-flash story, and the
+top bar is where the control belongs.
+
+## Content is Juliana's, and most of it isn't hers yet
+
+Everything in `content-template/*.csv` — concentrate strengths, guard thresholds,
+the five presets, the base waters — is **researched placeholder**, sourced line by
+line in `docs/content-assumptions.md`, and meant to be replaced wholesale by hers.
+Swapping it is a content edit, not a code change: nothing numeric is hardcoded.
+
+Two consequences worth knowing before trusting a screen:
+
+- With today's placeholders, **four of the five guards never fire** (KH spans 22–61
+  against a 20/75 band; the highest Ca × HCO₃ product is 1.125 against a threshold of
+  10.000). That is `content-assumptions.md` §5 working as designed — thresholds set
+  not to nag — but it means those warning strings are unreachable in the running app
+  and can only be exercised by moving a threshold temporarily. Revert if you do.
+- The plane formula and the preset names **disagree**: with `docs/01`'s own numbers
+  "Mais doce" lands at x = +0,86, the *brilhante* end. Resolve that (RMP-249) before
+  trusting the formula for presets — a chart that mislabels the concept the app
+  exists to teach is worse than no chart.
+
 ## Language
 
 **UI strings in Brazilian Portuguese; everything else English** (code, comments,
