@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { BaseWater } from "@/engine/types";
 import { content } from "./content";
 
 /**
@@ -88,7 +89,21 @@ export interface DeviceState {
    * bottle is still missing and the substitute is still owned.
    */
   substitutions: Record<string, Record<string, string>>;
+  /**
+   * The starting water the jug is made from (RMP-261), by `BaseWater.id`.
+   * GLOBAL, not per recipe: it is a property of the student's kitchen — what
+   * they buy — not of a recipe, exactly like `water_ml`. Persisted for the same
+   * reason as `substitutions`: S3 must dose the jug S2 showed.
+   */
+  base_water_id: string;
 }
+
+/**
+ * The importer refuses a `content.json` without `destilada` (all ions zero), so
+ * it is always a valid default and the plan's ("Base water defaults to
+ * destilada/RO").
+ */
+const DEFAULT_BASE_WATER_ID = "destilada";
 
 /**
  * A fresh device's state. A function, so no caller can mutate a shared object.
@@ -106,10 +121,12 @@ export function defaultDeviceState(): DeviceState {
     water_ml: DEFAULT_WATER_ML,
     onboarding_done: false,
     substitutions: {},
+    base_water_id: DEFAULT_BASE_WATER_ID,
   };
 }
 
 const KNOWN_CONCENTRATE_IDS = new Set(content.concentrates.map((c) => c.id));
+const BASE_WATER_BY_ID = new Map(content.base_waters.map((water) => [water.id, water]));
 const KNOWN_RECIPE_IDS = new Set(content.recipes.map((recipe) => recipe.id));
 /** Juliana's rules as `from>to` — a stored swap must be one of them. */
 const KNOWN_SWAPS = new Set(
@@ -209,7 +226,24 @@ export function sanitizeDeviceState(raw: unknown): DeviceState {
     water_ml: positiveOr(r.water_ml, defaults.water_ml),
     onboarding_done: r.onboarding_done === true,
     substitutions,
+    // A profile her next import drops falls back to destilada, never to junk.
+    base_water_id:
+      typeof r.base_water_id === "string" && BASE_WATER_BY_ID.has(r.base_water_id)
+        ? r.base_water_id
+        : defaults.base_water_id,
   };
+}
+
+/**
+ * The selected starting water as the engine takes it. Total: the gate above
+ * guarantees the id resolves, and `destilada` always exists.
+ */
+export function baseWaterOf(state: DeviceState): BaseWater {
+  return (
+    BASE_WATER_BY_ID.get(state.base_water_id) ??
+    BASE_WATER_BY_ID.get(DEFAULT_BASE_WATER_ID) ??
+    content.base_waters[0]
+  );
 }
 
 /** The browser's localStorage, or `null` on the server / when access throws. */
@@ -437,6 +471,11 @@ export function setSubstitution(
     else delete swaps[fromMineralId];
     return { substitutions: { ...prev.substitutions, [recipeId]: swaps } };
   });
+}
+
+/** The starting water (S2's "Água de partida" chip). Unknown ids are dropped. */
+export function setBaseWater(id: string): boolean {
+  return commit(() => ({ base_water_id: id }));
 }
 
 /** S0 is done; a returning user goes straight to the recipes. */

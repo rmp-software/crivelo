@@ -115,3 +115,46 @@ describe("withChosenSubstitutions", () => {
     ).toBe("high-drop-count");
   });
 });
+
+// RMP-261: the starting water and the swaps compose — S2 and S3 both call
+// computeRecipe(baseWater) → withChosenSubstitutions, and the swap must keep
+// subtracting the same base.
+describe("base water × substitution", () => {
+  const minalba = content.base_waters.find((w) => w.id === "minalba")!;
+  const onMinalba = (r = recipe) =>
+    computeRecipe({
+      recipe: r,
+      baseWater: minalba,
+      concentrates: content.concentrates,
+      minerals: content.minerals,
+      guards: content.guards,
+      drops_per_ml: content.guards.default_drops_per_ml,
+      volume_l: 1,
+    });
+
+  it("a swapped row still subtracts the chosen base water", () => {
+    // Minalba's HCO3 (110,8) covers leve's 27: the swapped row doses zero too.
+    const swapped = withChosenSubstitutions(onMinalba(), { khco3: "nahco3" }, NAHCO3_SHELF);
+    const row = swapped.rows.find((r) => r.concentrate_id === "nahco3-30k")!;
+    expect(row.substituted_for_mineral_id).toBe("khco3");
+    expect(row.covered_by_base).toBe(true);
+    expect(row.drops).toBe(0);
+    expect(rowWarningText(swapped.warnings, row.concentrate_id)).toBe(
+      "Bicarbonato já presente na água de partida.",
+    );
+    expect(swapped.kh_caco3).toBeCloseTo(110.8 * 0.82, 1);
+  });
+
+  it("mais-doce on Minalba: Mg doses the shortfall, Ca and HCO3 are already there", () => {
+    const maisDoce = content.recipes.find((r) => r.id === "mais-doce")!;
+    const result = onMinalba(maisDoce);
+    const byIon = Object.fromEntries(result.rows.map((r) => [r.ion, r]));
+    expect(byIon.Mg.delta_mg_per_l).toBeCloseTo(18 - 11.1, 6);
+    expect(byIon.Mg.covered_by_base).toBe(false);
+    expect(byIon.Ca.covered_by_base).toBe(true);
+    expect(byIon.HCO3.covered_by_base).toBe(true);
+    // The summary reports the real total — Minalba's Ca and HCO3, not the targets.
+    expect(result.gh_caco3).toBeCloseTo(16.8 * 2.497 + 18 * 4.118, 1);
+    expect(result.kh_caco3).toBeCloseTo(110.8 * 0.82, 1);
+  });
+});

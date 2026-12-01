@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import {
   Sheet,
@@ -17,7 +18,13 @@ import type { BaseWater, IonKey, IonProfile, Recipe } from "@/engine/types";
 import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
 import { content } from "../../content";
-import { setSubstitution, setWaterMl, useDeviceStore } from "../../device-store";
+import {
+  baseWaterOf,
+  setBaseWater,
+  setSubstitution,
+  setWaterMl,
+  useDeviceStore,
+} from "../../device-store";
 import { Formula } from "../../formula";
 import { SensoryPlane } from "../../sensory-plane";
 import { Num, Quantities } from "../../quantities";
@@ -31,6 +38,7 @@ import {
   formatMgPerL,
   formatMl,
   formatWhole,
+  isMissing,
   rowNoteKind,
   stepWaterMl,
 } from "./format";
@@ -40,18 +48,6 @@ import {
   withChosenSubstitutions,
 } from "./substitution";
 import { recipeWarningTexts, rowWarningText } from "./warnings";
-
-/**
- * Juliana's starting water, until RMP-261 turns it into a chip.
- *
- * The importer REQUIRES a `destilada` entry with every ion at zero and refuses
- * to write `content.json` without one (`scripts/import-content.ts`), so this
- * lookup cannot miss on a content file that exists at all — the fallback is
- * there to narrow the type, not to express a policy.
- */
-const BASE_WATER: BaseWater =
-  content.base_waters.find((water) => water.id === "destilada") ??
-  content.base_waters[0];
 
 /** Row identity needs the salt's full name; the dose rows carry only its id. */
 const MINERAL_NAME_BY_ID = new Map(
@@ -70,8 +66,13 @@ const SHELF_LIFE_DAYS_BY_ID = new Map(
   ]),
 );
 
-/** The ion sheet's reading order (`docs/01-v1-plan.md` § Screens, S2). */
-const ION_ORDER: IonKey[] = ["Ca", "Mg", "HCO3", "Na", "K", "Cl", "SO4", "citrate"];
+/**
+ * The ion sheet's rows (`docs/01-v1-plan.md` § Screens, S2): the plan's seven,
+ * ALWAYS listed — a 0 is an answer ("no sodium in this jug"), a missing row is
+ * a question. Citrate is no part of the seven and only appears when a salt
+ * actually carries it.
+ */
+const SHEET_IONS: IonKey[] = ["Ca", "Mg", "HCO3", "Na", "K", "Cl", "SO4"];
 
 /**
  * S2 · Receita — the counter screen, and the one the whole app exists for.
@@ -99,12 +100,13 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
 
   const waterMl = clampWaterMl(state.water_ml);
   const owned = new Set(state.owned_concentrate_ids);
+  const baseWater = baseWaterOf(state);
   // RMP-260: the swaps the student chose, re-applied on every render from the
   // device store — the same call S3 makes, so both screens dose one jug. The
   // engine recomputes the swapped row from the substitute's own ion yield.
   const result = withChosenSubstitutions(computeRecipe({
     recipe,
-    baseWater: BASE_WATER,
+    baseWater,
     concentrates: content.concentrates,
     minerals: content.minerals,
     guards: content.guards,
@@ -164,7 +166,7 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
             the promise, the other presets as ghosts for context. */}
         <SensoryPlane focus={recipe} recipes={content.recipes} />
 
-        <WaterStepper waterMl={waterMl} />
+        <WaterStepper waterMl={waterMl} baseWater={baseWater} />
 
         <section className="flex flex-col gap-2.5">
           <h2 className="text-h3 font-semibold text-fg">Concentrados</h2>
@@ -185,6 +187,7 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
         </section>
 
         <Summary
+          baseWater={baseWater}
           gh={result.gh_caco3}
           kh={result.kh_caco3}
           ions={result.ions}
@@ -233,7 +236,13 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
  * it is correct either way, and all a student loses is two taps on the next
  * launch. A toast on every press of + would cost more than that.
  */
-function WaterStepper({ waterMl }: { waterMl: number }) {
+function WaterStepper({
+  waterMl,
+  baseWater,
+}: {
+  waterMl: number;
+  baseWater: BaseWater;
+}) {
   return (
     <section
       aria-labelledby="water-heading"
@@ -311,7 +320,83 @@ function WaterStepper({ waterMl }: { waterMl: number }) {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+
+      <BaseWaterPicker baseWater={baseWater} />
     </section>
+  );
+}
+
+/**
+ * RMP-261 · the starting water: a chip that names it and opens Juliana's
+ * profiles. The wireframe's "Partida (destilada / RO ▾)", one line under the
+ * volume, because both say what goes into the jug before any drop does.
+ *
+ * A sheet, not inline chips: each profile carries her `source` note ("Valores
+ * variam por lote."), which is the reason to trust — or doubt — the numbers,
+ * and three chips with a sentence each do not fit a 390 px row.
+ *
+ * Global, from the device store (`base_water_id`): what the student buys is a
+ * property of their kitchen, not of a recipe, and S3 reads the same field.
+ */
+function BaseWaterPicker({ baseWater }: { baseWater: BaseWater }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span id="base-water-label" className="text-body-sm text-fg-2">
+        Água de partida
+      </span>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger
+          aria-describedby="base-water-label"
+          className="flex min-h-tap-min min-w-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong px-3.5 text-body-sm font-semibold text-fg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring"
+        >
+          <span className="truncate">{baseWater.name_pt}</span>
+          <Glyph name="chevron-down" className="size-4 shrink-0 text-fg-3" />
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          closeLabel="Fechar"
+          className="mx-auto max-w-content gap-0 rounded-t-sheet bg-surface pb-8"
+        >
+          <SheetHeader className="gap-1 px-4 pb-2">
+            <SheetTitle className="text-h3 text-fg">Água de partida</SheetTitle>
+            <SheetDescription className="text-body-sm text-fg-2">
+              Os sais completam o que falta na água que você usa.
+            </SheetDescription>
+          </SheetHeader>
+          <ToggleGroup
+            type="single"
+            orientation="vertical"
+            value={baseWater.id}
+            // Radix clears the value when the active item is tapped again; a
+            // starting water is never "none", so an empty value just closes.
+            onValueChange={(next) => {
+              if (next) setBaseWater(next);
+              setOpen(false);
+            }}
+            aria-label="Água de partida"
+            className="w-full flex-col items-stretch gap-2 px-4"
+          >
+            {content.base_waters.map((water) => (
+              <ToggleGroupItem
+                key={water.id}
+                value={water.id}
+                // hover re-stated with house tokens: the shared Toggle's
+                // `hover:bg-muted` is a shadcn alias that reads as a grey slab.
+                className="h-auto min-h-tap-min flex-col items-start gap-0.5 rounded-lg first:rounded-lg last:rounded-lg border border-border px-4 py-3 text-left whitespace-normal hover:bg-surface-sunken data-[state=on]:border-mineral data-[state=on]:bg-mineral-soft data-[state=on]:hover:bg-mineral-soft"
+              >
+                <span className="text-body font-semibold text-fg">
+                  {water.name_pt}
+                </span>
+                <span className="text-pretty text-body-sm font-normal text-fg-3">
+                  {water.source}
+                </span>
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </SheetContent>
+      </Sheet>
+    </div>
   );
 }
 
@@ -379,8 +464,9 @@ function DoseRowCard({
   warning: string | undefined;
 }) {
   // Only a KNOWN absence dims the row and dashes it. Unknown reads as the plain
-  // card, which claims nothing either way.
-  const missing = have === false;
+  // card, which claims nothing either way — and a row the base water covers
+  // needs no bottle at all (RMP-261).
+  const missing = isMissing(have, row.covered_by_base);
   const leadsWithMl = row.display === "ml";
 
   return (
@@ -401,7 +487,9 @@ function DoseRowCard({
       )}
     >
       <div className="flex min-h-tap-min items-center gap-3.5 px-4 py-3.5">
-        <Vial have={have} />
+        {/* A covered row's unowned bottle is not missing, so its vial claims
+            nothing (the neutral state) rather than the dashed empty tube. */}
+        <Vial have={have === false && !missing ? null : have} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* label_pt verbatim, not through a <Formula>: docs/03 defines it as
               what the student writes on the bottle, and the row has to match
@@ -414,7 +502,9 @@ function DoseRowCard({
           >
             <Quantities text={row.label_pt} />
           </span>
-          <span className="truncate text-body-sm text-fg-3">
+          {/* Wraps to two lines: "Sulfato de magnésio (sal de Epsom)" is the
+              salt's name, and the end of it is the part a cut would lose. */}
+          <span className="line-clamp-2 text-body-sm text-fg-3">
             {MINERAL_NAME_BY_ID.get(row.mineral_id)}
           </span>
           {/* Its own line, as on S3: beside the label or the name it truncated
@@ -423,6 +513,13 @@ function DoseRowCard({
             <span className="text-body-sm text-fg-3">(substituto)</span>
           )}
         </div>
+        {row.covered_by_base ? (
+          // RMP-261: nothing to measure, so no number leads — "0,00 mL" over
+          // "0 gotas" reads as a dose. The note band below says which ion.
+          <p className="shrink-0 text-body-sm font-semibold text-fg-2">
+            Já presente
+          </p>
+        ) : (
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <p className="flex items-baseline gap-1">
             <span className="font-mono text-data-lg font-medium text-fg">
@@ -439,6 +536,7 @@ function DoseRowCard({
             {leadsWithMl ? dropsUnit(row.drops) : "mL"}
           </p>
         </div>
+        )}
       </div>
 
       {row.substituted_for_mineral_id && (
@@ -702,11 +800,13 @@ function SwapNote({
  * strip, not a spreadsheet.
  */
 function Summary({
+  baseWater,
   gh,
   kh,
   ions,
   tds,
 }: {
+  baseWater: BaseWater;
   gh: number;
   kh: number;
   ions: IonProfile;
@@ -735,11 +835,15 @@ function Summary({
                 Íons na água pronta
               </SheetTitle>
               <SheetDescription className="text-body-sm text-fg-2">
-                Em mg/L do íon. Inclui os íons que vêm junto com cada sal.
+                Em mg/L do íon. Soma a água de partida e o que cada sal
+                adiciona, com os íons que vêm junto.
               </SheetDescription>
             </SheetHeader>
             <dl className="px-4">
-              {ION_ORDER.filter((ion) => (ions[ion] ?? 0) > 0).map((ion) => (
+              {[
+                ...SHEET_IONS,
+                ...((ions.citrate ?? 0) > 0 ? (["citrate"] as const) : []),
+              ].map((ion) => (
                 <div
                   key={ion}
                   className="flex items-baseline justify-between gap-4 border-b border-divider py-2.5 last:border-b-0"
@@ -759,7 +863,19 @@ function Summary({
               <span className="font-mono text-data-sm text-fg">
                 <Num>{formatWhole(tds)}</Num> mg/L
               </span>
-              . É uma estimativa da soma dos íons. Não compare com um medidor.
+              . É uma estimativa da soma dos íons acima. Não compare com um
+              medidor.
+              {/* RMP-261: a bottle's label lists only the five ions
+                  `base_waters` carries, so with one selected the Cl, SO4 and
+                  TDS figures above are the salts' alone. Destilada has
+                  nothing to leave out. */}
+              {Object.keys(baseWater.ions).length > 0 && (
+                <>
+                  {" "}O rótulo da água informa só Ca, Mg, HCO<Sub>3</Sub>, Na
+                  e K. Por isso Cl, SO<Sub>4</Sub> e o TDS deixam de fora o
+                  resto do que vem na garrafa.
+                </>
+              )}
             </p>
           </SheetContent>
         </Sheet>
@@ -903,7 +1019,7 @@ function IonLabel({ ion }: { ion: IonKey }) {
 }
 
 /**
- * The four glyphs this screen needs, from the handoff's Lucide subset.
+ * The five glyphs this screen needs, from the handoff's Lucide subset.
  *
  * Not added to `app/icons.tsx`: that map is the navigation frame's, shared with
  * screens other sub-issues own. Decorative in every use here — each control
@@ -919,6 +1035,7 @@ const GLYPH_PATHS = {
   minus: "M5 12h14",
   plus: "M5 12h14M12 5v14",
   "chevron-right": "m9 18 6-6-6-6",
+  "chevron-down": "m6 9 6 6 6-6",
   "triangle-alert":
     "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
 } satisfies Record<string, string>;

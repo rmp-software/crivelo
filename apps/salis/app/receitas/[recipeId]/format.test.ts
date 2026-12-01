@@ -7,6 +7,8 @@ import {
   formatMgPerL,
   formatMl,
   formatWhole,
+  isJugReady,
+  isMissing,
   rowNoteKind,
   splitQuantities,
   splitSeparators,
@@ -99,16 +101,22 @@ describe("rowNoteKind", () => {
     expect(rowNoteKind({ ...nothing, hasPrepDate: true })).toBe("prepared-on");
   });
 
-  it("prefers the link out of a missing row to every other note", () => {
+  it("prefers the link out of a missing row to every note but covered-by-base", () => {
     expect(
       rowNoteKind({
         missing: true,
-        coveredByBase: true,
+        coveredByBase: false,
         expired: true,
         highDropCount: true,
         hasPrepDate: true,
       }),
     ).toBe("missing");
+  });
+
+  it("a row the base water covers needs no bottle: no swap, no prep CTA (RMP-261)", () => {
+    expect(rowNoteKind({ ...nothing, missing: true, coveredByBase: true })).toBe(
+      "covered-by-base",
+    );
   });
 
   it("says the dose is already in the water before it says it is old", () => {
@@ -239,5 +247,37 @@ describe("splitSeparators", () => {
   it("gives same-shaped numbers the same segmentation", () => {
     expect(splitSeparators("9,9").length).toBe(splitSeparators("1,1").length);
     expect(splitSeparators("999").length).toBe(splitSeparators("111").length);
+  });
+});
+
+describe("isMissing (RMP-261)", () => {
+  it("is a KNOWN absence of a bottle the jug actually needs", () => {
+    expect(isMissing(false, false)).toBe(true);
+    expect(isMissing(false, true)).toBe(false); // covered: no bottle needed
+    expect(isMissing(null, false)).toBe(false); // hydration: unknown
+    expect(isMissing(true, false)).toBe(false);
+  });
+});
+
+describe("isJugReady (RMP-261)", () => {
+  const rows = [
+    { concentrate_id: "mg", covered_by_base: false },
+    { concentrate_id: "ca", covered_by_base: true },
+    { concentrate_id: "hco3", covered_by_base: true },
+  ];
+
+  it("does not wait on rows the base water covers", () => {
+    expect(isJugReady(rows, [])).toBe(false);
+    expect(isJugReady(rows, ["mg"])).toBe(true);
+  });
+
+  it("is ready at once when every row is covered", () => {
+    expect(isJugReady(rows.map((r) => ({ ...r, covered_by_base: true })), [])).toBe(true);
+  });
+
+  it("still needs every dosed row ticked", () => {
+    const dosed = rows.map((r) => ({ ...r, covered_by_base: false }));
+    expect(isJugReady(dosed, ["mg", "ca"])).toBe(false);
+    expect(isJugReady(dosed, ["mg", "ca", "hco3"])).toBe(true);
   });
 });

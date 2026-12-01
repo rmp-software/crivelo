@@ -3,6 +3,7 @@ import { content } from "../content";
 import {
   DEFAULT_WATER_ML,
   type DeviceState,
+  baseWaterOf,
   completeOnboarding,
   defaultDeviceState,
   getServerSnapshot,
@@ -12,6 +13,7 @@ import {
   resetSnapshotForTests,
   sanitizeDeviceState,
   setCalibration,
+  setBaseWater,
   setPreparedOn,
   setSubstitution,
   setWaterMl,
@@ -133,6 +135,7 @@ describe("defaults", () => {
       water_ml: DEFAULT_WATER_ML,
       onboarding_done: false,
       substitutions: {},
+      base_water_id: "destilada",
     });
   });
 
@@ -868,5 +871,21 @@ describe("substitutions (RMP-260)", () => {
     expect(getSnapshot().substitutions).toEqual({ leve: { khco3: "nahco3" } });
     setSubstitution("leve", "khco3", null);
     expect(getSnapshot().substitutions).toEqual({});
+  });
+});
+
+describe("base water (RMP-261)", () => {
+  it("keeps a known profile and drops an unknown one back to destilada", () => {
+    expect(sanitizeDeviceState({ base_water_id: "minalba" }).base_water_id).toBe("minalba");
+    expect(sanitizeDeviceState({ base_water_id: "crystal" }).base_water_id).toBe("destilada");
+    expect(sanitizeDeviceState({ base_water_id: 7 }).base_water_id).toBe("destilada");
+  });
+
+  it("persists the choice and resolves it to the content profile", () => {
+    const map = installStorage();
+    setBaseWater("bonafont");
+    expect(getSnapshot().base_water_id).toBe("bonafont");
+    expect(JSON.parse(map.get(STORAGE_KEY)!).base_water_id).toBe("bonafont");
+    expect(baseWaterOf(getSnapshot()).ions.Mg).toBe(0.6);
   });
 });
