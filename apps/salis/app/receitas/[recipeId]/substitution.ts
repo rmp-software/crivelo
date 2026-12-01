@@ -1,6 +1,8 @@
-import { applySubstitution, type RecipeResult } from "@/engine/dosing";
-import type { Concentrate, Equivalence, Mineral } from "@/engine/types";
+import { applySubstitution, computeRecipe, type RecipeResult } from "@/engine/dosing";
+import type { Concentrate, Equivalence, Mineral, Recipe } from "@/engine/types";
 import { content } from "../../content";
+import { baseWaterOf, type DeviceState } from "../../device-store";
+import { clampWaterMl } from "./format";
 
 /**
  * RMP-260 · in-row substitution — the decisions S2 and S3 share, pure so they
@@ -64,4 +66,27 @@ export function substitutionNote(
   return content.equivalences.find(
     (e) => e.from_mineral_id === fromMineralId && e.to_mineral_id === toMineralId,
   )?.note_pt;
+}
+
+/**
+ * The recipe as THIS device makes it: its volume, dropper, starting water and
+ * chosen swaps. S1's espresso badge, S2 and S3 all read this one call, so a
+ * card can never call a jug espresso-safe that the counter screen does not —
+ * the badge is the engine's `espresso_safe`, which re-checks for chloride after
+ * every swap (RMP-263).
+ */
+export function recipeAsChosen(recipe: Recipe, state: DeviceState): RecipeResult {
+  return withChosenSubstitutions(
+    computeRecipe({
+      recipe,
+      baseWater: baseWaterOf(state),
+      concentrates: content.concentrates,
+      minerals: content.minerals,
+      guards: content.guards,
+      drops_per_ml: state.drops_per_ml,
+      volume_l: clampWaterMl(state.water_ml) / 1000,
+    }),
+    state.substitutions[recipe.id],
+    new Set(state.owned_concentrate_ids),
+  );
 }

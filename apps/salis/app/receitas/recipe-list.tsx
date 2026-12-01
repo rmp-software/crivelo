@@ -10,6 +10,8 @@ import type { Recipe } from "@/engine/types";
 import { content } from "../content";
 import { useDeviceStore } from "../device-store";
 import { SensoryPlane } from "../sensory-plane";
+import { EspressoBadge } from "./espresso-badge";
+import { recipeAsChosen } from "./[recipeId]/substitution";
 import { countMissing } from "./missing";
 
 /** Which collection the segmented control is showing. */
@@ -95,6 +97,11 @@ export function RecipeList() {
                       )
                     : null
                 }
+                // The engine's verdict on the jug S2 would show — the student's
+                // swaps included, since a MgSO4 → MgCl2 swap brings chloride in.
+                // `false` until loaded, for the same reason as `missing`: the
+                // swaps are unknown until the device is read.
+                espressoOk={loaded && recipeAsChosen(recipe, state).espresso_safe}
               />
             </li>
           ))}
@@ -129,9 +136,11 @@ export function RecipeList() {
 function RecipeCard({
   recipe,
   missing,
+  espressoOk,
 }: {
   recipe: Recipe;
   missing: number | null;
+  espressoOk: boolean;
 }) {
   return (
     // text-fg / no-underline: the foundation paints every bare <a> in link blue
@@ -143,11 +152,14 @@ function RecipeCard({
     >
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-h3 font-semibold text-fg">
-            {recipe.name_pt}
-          </span>
-          {/* RMP-263 adds the "espresso ok" badge beside the name, for the
-              recipes Juliana marked `espresso_safe`. */}
+          {/* The badge sits beside the name (docs/01 § S1 wireframe) and
+              wraps under it when a long name needs the width. */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-h3 font-semibold text-fg">
+              {recipe.name_pt}
+            </span>
+            {espressoOk && <EspressoBadge />}
+          </div>
           <span className="text-pretty text-body-sm text-fg-2">
             {recipe.promise_pt}
           </span>
