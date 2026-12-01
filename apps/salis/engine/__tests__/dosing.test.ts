@@ -5,6 +5,7 @@ import {
   computeRecipe,
   hardnessAsCaCO3,
   planeFor,
+  scaZoneOutline,
   type ComputeRecipeInput,
 } from "../dosing.ts";
 import type {
@@ -619,6 +620,48 @@ describe("sensory plane", () => {
     );
     expect(result.plane).toEqual({ x: 0.42, y: -0.17 });
     expect(result.plane_is_override).toBe(true);
+  });
+});
+
+describe("SCA zone on the plane", () => {
+  const outline = scaZoneOutline();
+
+  it("spans GH 50 to the top edge, and reaches the sweet clamp on the left", () => {
+    const ys = outline.map((p) => p.y);
+    expect(Math.min(...ys)).toBeCloseTo(-0.375, 10); // GH 50
+    expect(Math.max(...ys)).toBe(1); // GH 175 clamps
+    expect(outline[0].x).toBe(-1);
+    expect(outline[outline.length - 1].x).toBe(-1);
+  });
+
+  it("puts the right edge where the least buffered, all-calcium water lands", () => {
+    // GH 80, KH 40, no sodium, Ca share 1: x = (0.5 − 0.5)/0.35 + 0.3 × 0.5.
+    expect(outline).toContainEqual({ x: expect.closeTo(0.15, 10), y: 0 });
+  });
+
+  it("contains every sampled water inside the SCA box, whatever its sodium or calcium share", () => {
+    // GH on the outline's own 5-ppm vertices, so the containment check is an
+    // exact comparison against the vertex at the same height.
+    for (const gh of [50, 80, 100, 125, 150, 175]) {
+      for (const kh of [40, 55, 75]) {
+        for (const na of [0, 10, 40]) {
+          for (const caShare of [0, 0.5, 1]) {
+            const p = planeFor({
+              Ca: (gh * caShare) / ionAsCaCO3Factor("Ca"),
+              Mg: (gh * (1 - caShare)) / ionAsCaCO3Factor("Mg"),
+              HCO3: kh / ionAsCaCO3Factor("HCO3"),
+              Na: na,
+            });
+            // Several vertices share y = 1 (GH 160–175 all clamp there); the
+            // edge at that height is the rightmost of them.
+            const edgeX = Math.max(
+              ...outline.filter((v) => Math.abs(v.y - p.y) < 1e-9).map((v) => v.x)
+            );
+            expect(p.x, `GH ${gh} KH ${kh} Na ${na}`).toBeLessThanOrEqual(edgeX + 1e-9);
+          }
+        }
+      }
+    }
   });
 });
 

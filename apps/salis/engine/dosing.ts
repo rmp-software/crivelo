@@ -218,6 +218,53 @@ export function planeFor(ions: IonProfile): PlanePoint {
   return { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
 }
 
+/** The SCA core zone, in ppm as CaCO3. Only the bounds the plane can show are used. */
+const SCA_GH_MIN = 50;
+const SCA_GH_MAX = 175;
+const SCA_KH_MIN = 40;
+
+/**
+ * The SCA core zone (GH 50–175, KH 40–75 as CaCO3) as a polygon on the plane:
+ * every point a water inside that box CAN land on.
+ *
+ * The plane's axes are not GH and KH, so the box is not a rectangle here:
+ *
+ * - **y is exact.** y depends on GH alone, so the zone spans GH 50 → y −0,375 up
+ *   to GH 175 → y +1,19, clamped to the top edge like any real water.
+ * - **x is a reach, not a band.** x also depends on sodium and calcium share,
+ *   and the SCA box constrains neither. At a given GH the RIGHTMOST reachable x
+ *   is the least buffer (KH 40), no sodium and all-calcium hardness — that is
+ *   the right edge, computed by `planeFor` itself so it cannot drift from the
+ *   formula. The LEFT edge is −1 at every height: `−Na/80` is unbounded inside
+ *   the box, so enough sodium pushes any in-box water to the sweet clamp. That
+ *   is also why KH 75 never shows: it moves points left, which sodium already
+ *   covers.
+ *
+ * So the tint is a neighbourhood, never a verdict: a point outside it is
+ * not SCA water (up to the sampling error noted below); a point inside can be. Fixing sodium and calcium
+ * share at an assumed value instead would draw a tidier shape that excludes
+ * real SCA waters: with Na = 0 and Ca share 0,5, Encorpada (GH 153, KH 61 —
+ * inside the box) plots at x −0,15, left of that shape's 0,03 floor, because
+ * its NaHCO3 carries sodium.
+ *
+ * ponytail: sampled every 5 GH (26 vertices). The true edge is concave, so the
+ * chords sit a hair inside it between vertices — invisible at chart size.
+ */
+export function scaZoneOutline(): PlanePoint[] {
+  const rightEdge: PlanePoint[] = [];
+  for (let gh = SCA_GH_MIN; gh <= SCA_GH_MAX; gh += 5) {
+    rightEdge.push(
+      planeFor({
+        Ca: gh / ionAsCaCO3Factor("Ca"),
+        HCO3: SCA_KH_MIN / ionAsCaCO3Factor("HCO3"),
+      })
+    );
+  }
+  const bottom = rightEdge[0].y;
+  const top = rightEdge[rightEdge.length - 1].y;
+  return [{ x: -1, y: bottom }, ...rightEdge, { x: -1, y: top }];
+}
+
 /**
  * Compute a recipe into drops.
  *
