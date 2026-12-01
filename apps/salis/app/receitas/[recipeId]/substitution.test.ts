@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { computeRecipe } from "@/engine/dosing";
 import { content } from "../../content";
 import { rowNoteKind } from "./format";
-import { rowWarningText } from "./warnings";
+import { hasRecipeWarning, rowWarningText } from "./warnings";
+import { defaultDeviceState } from "../../device-store";
 import {
+  presetOnCard,
+  recipeAsChosen,
   substitutionNote,
   substitutionOffer,
   withChosenSubstitutions,
@@ -156,5 +159,19 @@ describe("base water × substitution", () => {
     // The summary reports the real total — Minalba's Ca and HCO3, not the targets.
     expect(result.gh_caco3).toBeCloseTo(16.8 * 2.497 + 18 * 4.118, 1);
     expect(result.kh_caco3).toBeCloseTo(110.8 * 0.82, 1);
+  });
+});
+
+describe("presetOnCard", () => {
+  it("judges a preset card on destilada, the water its GH/KH come from", () => {
+    const maisDoce = content.recipes.find((r) => r.id === "mais-doce")!;
+    const onMinalba = { ...defaultDeviceState(), base_water_id: "minalba" };
+    // On Minalba the jug S2 shows trips the KH ceiling…
+    expect(hasRecipeWarning(recipeAsChosen(maisDoce, onMinalba).warnings)).toBe(true);
+    // …but the card pairs destilada's numbers with destilada's verdict.
+    const card = presetOnCard(maisDoce, onMinalba);
+    expect(hasRecipeWarning(card.warnings)).toBe(false);
+    expect(card.gh_caco3).toBeCloseTo(maisDoce.gh_caco3, 9);
+    expect(card.kh_caco3).toBeCloseTo(maisDoce.kh_caco3, 9);
   });
 });

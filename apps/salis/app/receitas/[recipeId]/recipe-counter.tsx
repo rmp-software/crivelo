@@ -28,6 +28,7 @@ import {
 import { Formula } from "../../formula";
 import { SensoryPlane } from "../../sensory-plane";
 import { Num, Quantities } from "../../quantities";
+import { StepButton } from "../../step-button";
 import { TopBar } from "../../top-bar";
 import {
   WATER_MAX_ML,
@@ -137,8 +138,8 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
         subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
         backHref="/receitas"
         // NO rightAction. The wireframe shows `⋯` there, but the only thing it
-        // would hold is "Salvar como minha receita" (RMP-264), and a control
-        // that goes nowhere is worse than no control — the same call S1 made.
+        // would hold is "Salvar como minha receita", which sits under Modo
+        // preparo instead (RMP-264) — one item does not need a menu.
       />
       <div className="flex flex-col gap-6 px-gutter pt-1 pb-8">
         <div className="flex flex-col gap-1">
@@ -194,14 +195,19 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
 
         <MixingOrder rows={result.rows} />
 
-        {/* RMP-257 builds `/receitas/[recipeId]/preparo` (S3 · Modo preparo).
-            Until it lands this button 404s — deliberately, so the route is
-            already wired and the screen is the only thing missing.
-            "Salvar como minha receita" is RMP-264 and is not rendered: the S6
-            builder and the store field it would write do not exist yet. */}
-        <Button asChild size="lg" className="h-tap-min w-full text-body">
-          <Link href={`/receitas/${recipe.id}/preparo`}>Modo preparo</Link>
-        </Button>
+        <div className="flex flex-col items-center gap-1">
+          <Button asChild size="lg" className="h-tap-min w-full text-body">
+            <Link href={`/receitas/${recipe.id}/preparo`}>Modo preparo</Link>
+          </Button>
+          {/* The wireframe's quiet second action: S6 seeded from this jug. */}
+          <Link
+            href={`/receitas/minha#base=${recipe.id}`}
+            scroll={false}
+            className="flex min-h-tap-min items-center px-2 text-body-sm font-semibold text-link"
+          >
+            Salvar como minha receita
+          </Link>
+        </div>
       </div>
     </>
   );
@@ -243,10 +249,10 @@ function WaterStepper({
 
       <div className="flex items-center gap-3">
         <StepButton
-          direction={-1}
-          waterMl={waterMl}
+          icon="minus"
           label="Diminuir água"
           disabled={waterMl <= WATER_MIN_ML}
+          onClick={() => setWaterMl(stepWaterMl(waterMl, -1))}
         />
         {/* aria-live: the number changes under the student's finger and the
             buttons that change it keep focus, so nothing else would announce
@@ -261,10 +267,10 @@ function WaterStepper({
           <span className="font-mono text-data-md text-fg-2">mL</span>
         </p>
         <StepButton
-          direction={1}
-          waterMl={waterMl}
+          icon="plus"
           label="Aumentar água"
           disabled={waterMl >= WATER_MAX_ML}
+          onClick={() => setWaterMl(stepWaterMl(waterMl, 1))}
         />
       </div>
 
@@ -382,33 +388,6 @@ function BaseWaterPicker({ baseWater }: { baseWater: BaseWater }) {
         </SheetContent>
       </Sheet>
     </div>
-  );
-}
-
-/** One end of the stepper. 48 px, tonal, with the handoff's icon-press scale. */
-function StepButton({
-  direction,
-  waterMl,
-  label,
-  disabled,
-}: {
-  direction: 1 | -1;
-  waterMl: number;
-  /** pt-BR: it is read aloud. */
-  label: string;
-  disabled: boolean;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => setWaterMl(stepWaterMl(waterMl, direction))}
-      className="size-12 shrink-0 bg-brand-soft text-brand-soft-ink hover:bg-brand-soft/80 active:scale-[.94]"
-    >
-      <Glyph name={direction > 0 ? "plus" : "minus"} className="size-5" />
-    </Button>
   );
 }
 
@@ -1017,8 +996,6 @@ function IonLabel({ ion }: { ion: IonKey }) {
  * and Unicode pictographs as icons, so the plan's `⚠` is drawn, not typed.
  */
 const GLYPH_PATHS = {
-  minus: "M5 12h14",
-  plus: "M5 12h14M12 5v14",
   "chevron-right": "m9 18 6-6-6-6",
   "chevron-down": "m6 9 6 6 6-6",
   "triangle-alert":

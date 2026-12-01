@@ -36,6 +36,11 @@ const PATHS = {
     </>
   ),
   "chevron-left": <path d="m15 18-6-6 6-6" />,
+  // S6's dose steppers and base picker (RMP-264) — the same Lucide paths S2
+  // draws through its local `Glyph`.
+  "chevron-down": <path d="m6 9 6 6 6-6" />,
+  minus: <path d="M5 12h14" />,
+  plus: <path d="M5 12h14M12 5v14" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

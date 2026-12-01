@@ -43,6 +43,10 @@ const appRoutes = [
   "/receitas",
   "/concentrados",
   "/aprender",
+  // S6 (RMP-264): ONE document for every custom recipe — they live on the
+  // device and are addressed by fragment (`#id=…`), which never reaches the
+  // network, so this entry covers them all. See `receitas/minha/page.tsx`.
+  "/receitas/minha",
   ...content.recipes.flatMap((recipe) => [
     `/receitas/${recipe.id}`,
     // S3 modo preparo. The screen most likely to be opened with no network —

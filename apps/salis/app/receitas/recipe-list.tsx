@@ -1,18 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
 import { Badge } from "@crivelo/ui/badge";
+import { Button } from "@crivelo/ui/button";
 import { EmptyState } from "@crivelo/ui/empty-state";
 import { ToggleGroup, ToggleGroupItem } from "@crivelo/ui/toggle-group";
 import { cn } from "@crivelo/ui/lib/utils";
-import type { Recipe } from "@/engine/types";
 import { content } from "../content";
-import { useDeviceStore } from "../device-store";
-import { SensoryPlane } from "../sensory-plane";
+import {
+  useDeviceStore,
+  type CustomRecipe,
+  type DeviceState,
+} from "../device-store";
+import { SensoryPlane, type PlaneMark } from "../sensory-plane";
+import { useHash } from "../use-hash";
+import { BaseUpdatedBadge } from "./base-updated-badge";
 import { EspressoBadge } from "./espresso-badge";
-import { recipeAsChosen } from "./[recipeId]/substitution";
+import { presetOnCard } from "./[recipeId]/substitution";
+import { hasRecipeWarning } from "./[recipeId]/warnings";
 import { countMissing } from "./missing";
+import {
+  baseOf,
+  customAsComputed,
+  defaultBaseRecipe,
+  isBaseUpdated,
+} from "./minha/custom-recipe";
 
 /** Which collection the segmented control is showing. */
 type Collection = "juliana" | "mine";
@@ -50,8 +64,14 @@ const SEGMENT_CLASS =
  * concentrate, instead of five independent subscriptions settling one by one.
  */
 export function RecipeList() {
-  const [collection, setCollection] = useState<Collection>("juliana");
+  const router = useRouter();
+  // `/receitas#minhas` (where S6's Salvar lands) opens on the student's own;
+  // a tap on the control then wins over the fragment.
+  const hash = useHash();
+  const [picked, setPicked] = useState<Collection | null>(null);
+  const collection: Collection = picked ?? (hash === "#minhas" ? "mine" : "juliana");
   const { state, loaded } = useDeviceStore();
+  const mine = loaded ? state.custom_recipes : [];
 
   return (
     <div className="flex flex-col gap-4 px-gutter pb-6">
@@ -61,7 +81,7 @@ export function RecipeList() {
         // Radix's single-selection group clears the value when the active item
         // is tapped again. This is a filter, not a toggle: there is no "neither
         // collection" state to show, so an empty value is ignored.
-        onValueChange={(next) => next && setCollection(next as Collection)}
+        onValueChange={(next) => next && setPicked(next as Collection)}
         aria-label="Filtrar receitas"
         // p-[3px] is the handoff's SegmentedControl padding, off the 4 px scale.
         // gap-0.5 is its 2 px gap, an exact scale match.
@@ -70,21 +90,26 @@ export function RecipeList() {
         <ToggleGroupItem value="juliana" className={SEGMENT_CLASS}>
           Receitas da Juliana
         </ToggleGroupItem>
-        {/* Always (0): a saved recipe needs the S6 builder (RMP-264) and a field
-            in the device store to hold it, and neither exists yet. The count is
-            wired to nothing on purpose rather than derived from something that
-            does not mean the same thing. */}
         <ToggleGroupItem value="mine" className={SEGMENT_CLASS}>
-          Minhas (0)
+          Minhas ({mine.length})
         </ToggleGroupItem>
       </ToggleGroup>
 
       {collection === "juliana" ? (
         <ul className="flex flex-col gap-3">
-          {content.recipes.map((recipe) => (
+          {content.recipes.map((recipe) => {
+            // The student's swaps on destilada — the same water the card's
+            // GH/KH come from (see `presetOnCard` for why custom cards differ).
+            // Only read once the device is: before that the swaps are unknown.
+            const asChosen = loaded ? presetOnCard(recipe, state) : null;
+            return (
             <li key={recipe.id}>
               <RecipeCard
-                recipe={recipe}
+                mark={recipe}
+                gh={recipe.gh_caco3}
+                kh={recipe.kh_caco3}
+                href={`/receitas/${recipe.id}`}
+                subtitle={recipe.promise_pt}
                 // null until the device state has loaded: the store starts at
                 // its defaults (an empty shelf) and reads storage after mount,
                 // so counting eagerly would flash "falta 3" at a student who
@@ -101,21 +126,76 @@ export function RecipeList() {
                 // swaps included, since a MgSO4 → MgCl2 swap brings chloride in.
                 // `false` until loaded, for the same reason as `missing`: the
                 // swaps are unknown until the device is read.
-                espressoOk={loaded && recipeAsChosen(recipe, state).espresso_safe}
+                espressoOk={asChosen?.espresso_safe ?? false}
+                warned={asChosen !== null && hasRecipeWarning(asChosen.warnings)}
               />
+            </li>
+            );
+          })}
+        </ul>
+      ) : mine.length > 0 || !loaded ? (
+        <ul className="flex flex-col gap-3">
+          {mine.map((custom) => (
+            <li key={custom.id}>
+              <CustomCard custom={custom} state={state} />
             </li>
           ))}
         </ul>
       ) : (
+        // docs/01 § States: "Empty Minhas receitas: a single card that opens
+        // S6 with Mais doce as base."
         <EmptyState
           title="Nenhuma receita sua"
           description="Uma receita sua parte de uma receita da Juliana: você ajusta as gotas de cada concentrado e salva com um nome."
-          // No action: the S6 builder is RMP-264. `EmptyState` now hangs the
-          // description's bottom margin off `action`, so there is nothing to
-          // undo here.
+          action={{
+            label: `Criar a partir de ${defaultBaseRecipe().name_pt}`,
+            onClick: () =>
+              router.push(`/receitas/minha#base=${defaultBaseRecipe().id}`, { scroll: false }),
+          }}
         />
       )}
+
+      {/* The wireframe's "+ Criar a partir de…": the ellipsis is the builder's
+          Base picker, which opens on Mais doce. Not under an empty Minhas —
+          its card is the same action. */}
+      {(collection === "juliana" || mine.length > 0) && (
+        <Button asChild variant="outline" size="lg" className="h-tap-min self-center text-body">
+          <Link href="/receitas/minha" scroll={false}>
+            + Criar a partir de…
+          </Link>
+        </Button>
+      )}
     </div>
+  );
+}
+
+/**
+ * A saved S6 recipe, in the same card as Juliana's. Computed by the SAME call
+ * S6 makes (`customAsComputed`, this device's starting water): the doses go on
+ * top of that water, so computing the card against any other water would show
+ * a different jug from the one the builder shows. It never wears *espresso ok*
+ * (see `computeFromDoses`).
+ */
+function CustomCard({ custom, state }: { custom: CustomRecipe; state: DeviceState }) {
+  const { result, mark } = customAsComputed(custom, state);
+  const base = baseOf(custom);
+  return (
+    <RecipeCard
+      mark={mark}
+      gh={result.gh_caco3}
+      kh={result.kh_caco3}
+      href={`/receitas/minha#id=${custom.id}`}
+      subtitle={base ? `A partir de ${base.name_pt}.` : undefined}
+      badge={isBaseUpdated(custom) ? <BaseUpdatedBadge /> : null}
+      missing={countMissing(
+        // Bottles it actually doses; an unavailable one is not "missing" —
+        // there is nothing to prepare for it.
+        result.rows.filter((row) => row.ml > 0).map((row) => row.concentrate_id),
+        state.owned_concentrate_ids,
+      )}
+      espressoOk={false}
+      warned={hasRecipeWarning(result.warnings)}
+    />
   );
 }
 
@@ -134,20 +214,39 @@ export function RecipeList() {
  * site.
  */
 function RecipeCard({
-  recipe,
+  mark,
+  gh,
+  kh,
+  href,
+  subtitle,
+  badge = null,
   missing,
   espressoOk,
+  warned,
 }: {
-  recipe: Recipe;
+  /** Name and plane point — a preset, or an S6 recipe's computed mark. */
+  mark: PlaneMark;
+  gh: number;
+  kh: number;
+  href: string;
+  subtitle?: string;
+  /** A second badge beside the name — S6's "base atualizada". */
+  badge?: ReactNode;
   missing: number | null;
   espressoOk: boolean;
+  /** The water trips one of Juliana's guards (precipitation, KH floor/ceiling). */
+  warned: boolean;
 }) {
   return (
     // text-fg / no-underline: the foundation paints every bare <a> in link blue
     // and underlines it on hover (foundation.css § base). A card is ink.
     // scale-[.99] is the handoff's card press, off Tailwind's scale steps.
     <Link
-      href={`/receitas/${recipe.id}`}
+      href={href}
+      // A fragment link (S6's saved recipes) makes Next scroll the new
+      // screen to its first node, under the sticky bar; the shell already
+      // resets scroll per pathname, so opt out (see `use-hash.ts`).
+      scroll={!href.includes("#")}
       className="block rounded-lg border border-border bg-surface p-4 text-fg no-underline shadow-xs transition-transform duration-120 ease-standard active:scale-[.99]"
     >
       <div className="flex items-start gap-3">
@@ -156,15 +255,16 @@ function RecipeCard({
               wraps under it when a long name needs the width. */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-h3 font-semibold text-fg">
-              {recipe.name_pt}
+              {mark.name_pt}
             </span>
             {espressoOk && <EspressoBadge />}
+            {badge}
           </div>
-          <span className="text-pretty text-body-sm text-fg-2">
-            {recipe.promise_pt}
-          </span>
+          {subtitle && (
+            <span className="text-pretty text-body-sm text-fg-2">{subtitle}</span>
+          )}
         </div>
-        <SensoryPlane thumb focus={recipe} />
+        <SensoryPlane thumb focus={mark} />
       </div>
 
       <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-dashed border-border-strong pt-3">
@@ -172,10 +272,10 @@ function RecipeCard({
             spreadsheet. Both stay well under 1.000, so there is no pt-BR
             thousands separator to format. */}
         <span className="font-mono text-data-sm text-fg-2">
-          GH {Math.round(recipe.gh_caco3)} · KH {Math.round(recipe.kh_caco3)}
+          GH {Math.round(gh)} · KH {Math.round(kh)}
         </span>
         {missing !== null ? (
-          <ShelfStatus missing={missing} />
+          <ShelfStatus missing={missing} warned={warned} />
         ) : (
           <ShelfStatusPlaceholder />
         )}
@@ -203,15 +303,21 @@ function RecipeCard({
  */
 const SHELF_BADGE_CLASS = "rounded-xs font-mono text-data-xs font-medium";
 
-function ShelfStatus({ missing }: { missing: number }) {
+/**
+ * `warned` (RMP-264): with every bottle on the shelf, green "tudo ok" next to
+ * a water that trips a guard reads as "this water is fine" — the opposite of
+ * what S2/S6 say under it. So the all-owned case says "ver aviso" in the
+ * warning band's tone instead. A missing bottle still leads: "falta N" is the
+ * thing to act on first, and the recipe screen shows the warning anyway.
+ */
+function ShelfStatus({ missing, warned }: { missing: number; warned: boolean }) {
+  const ok = missing === 0 && !warned;
   return (
     <Badge
       variant="ghost"
       className={cn(
         SHELF_BADGE_CLASS,
-        missing === 0
-          ? "bg-success-soft text-success-ink"
-          : "bg-warning-soft text-warning-ink",
+        ok ? "bg-success-soft text-success-ink" : "bg-warning-soft text-warning-ink",
       )}
     >
       {/* Portuguese agrees the verb with the subject: one missing concentrate
@@ -219,7 +325,13 @@ function ShelfStatus({ missing }: { missing: number }) {
           "falta 2", but that is a sketch, not a copy deck — shipping it would
           put a grammar error in front of the students of the teacher whose
           course this is. */}
-      {missing === 0 ? "tudo ok" : missing === 1 ? "falta 1" : `faltam ${missing}`}
+      {missing === 1
+        ? "falta 1"
+        : missing > 1
+          ? `faltam ${missing}`
+          : warned
+            ? "ver aviso"
+            : "tudo ok"}
     </Badge>
   );
 }

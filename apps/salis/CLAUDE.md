@@ -146,6 +146,15 @@ prefetch and the navigation, so the router falls back to a full browser navigati
 which only works if the document is precached. A recipe Juliana adds is covered
 automatically; a NEW static route (a new tab, say) must be added to `appRoutes`.
 
+**Device-local ids ride in the URL fragment.** Anything that lives only on the
+device (S6's saved recipes, RMP-264) has ids unknown at build time, so a route
+per id can never be precached and dies offline. Use ONE static route listed in
+`appRoutes` and put the id in the fragment — `/receitas/minha#id=…`,
+`#base=…` — never a query string (it changes the document URL and misses the
+precache). Read it with `app/use-hash.ts`, and pass `scroll={false}` on links
+into a fragment URL (Next otherwise scrolls the new screen under the sticky
+bar). The importer reserves `minha` as a recipe id for the same reason.
+
 ## Repo layout (target, from the plan)
 
 ```

@@ -160,9 +160,20 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
           Agite 10 s. Pronto para usar.
         </p>
 
-        <Button asChild size="lg" className="h-tap-min w-full text-body">
-          <Link href={`/receitas/${recipe.id}`}>Concluir</Link>
-        </Button>
+        <div className="flex flex-col items-center gap-1">
+          <Button asChild size="lg" className="h-tap-min w-full text-body">
+            <Link href={`/receitas/${recipe.id}`}>Concluir</Link>
+          </Button>
+          {/* docs/01 journey step 7, "Água pronta": the link for advanced
+              users, into S6 seeded from this recipe (RMP-264). */}
+          <Link
+            href={`/receitas/minha#base=${recipe.id}`}
+            scroll={false}
+            className="flex min-h-tap-min items-center px-2 text-body-sm font-semibold text-link"
+          >
+            Salvar como minha receita
+          </Link>
+        </div>
       </div>
     </>
   );

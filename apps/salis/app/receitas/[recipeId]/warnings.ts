@@ -143,6 +143,11 @@ export function recipeWarningTexts(warnings: readonly Warning[]): string[] {
     .map((warning) => warningText(warning));
 }
 
+/** Whether any recipe-scoped guard tripped — S1's "ver aviso" chip. */
+export function hasRecipeWarning(warnings: readonly Warning[]): boolean {
+  return warnings.some((warning) => WARNING_COPY[warning.code].scope === "recipe");
+}
+
 /**
  * The row-scoped sentence for one dose row, if the engine raised one.
  *

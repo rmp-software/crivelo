@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { Dose } from "@/engine/dosing";
 import type { BaseWater } from "@/engine/types";
 import { content } from "./content";
 
@@ -66,7 +67,16 @@ const STORAGE_KEY = "salis-device-v1";
  */
 export const DEFAULT_WATER_ML = 1000;
 
+/**
+ * The shape version of the persisted blob. Bump it — and teach {@link migrate}
+ * the step — whenever a field changes meaning. A blob from BEFORE versioning
+ * carries no `schema` and is version 1.
+ */
+export const DEVICE_SCHEMA = 1;
+
 export interface DeviceState {
+  /** {@link DEVICE_SCHEMA} at the time of the write. */
+  schema: number;
   /** Concentrates the user has on the shelf, by `Concentrate.id`. */
   owned_concentrate_ids: string[];
   /**
@@ -96,7 +106,38 @@ export interface DeviceState {
    * reason as `substitutions`: S3 must dose the jug S2 showed.
    */
   base_water_id: string;
+  /** The student's own recipes, built on S6 (RMP-264), in the order saved. */
+  custom_recipes: CustomRecipe[];
 }
+
+/**
+ * A recipe the student built on S6 by moving drops (RMP-264).
+ *
+ * DOSES, NOT TARGETS: the plan's builder works by drops and has no ion input in
+ * v1. Each dose is stored as **mL of concentrate per litre**, not as a drop
+ * count, because a drop is only meaningful against this device's dropper: mL
+ * per litre is the physical amount, S6 shows it as drops at the current
+ * calibration (exactly as S2 does for a preset), and a recalibration re-counts
+ * the drops instead of silently changing the water. It also keeps an untouched
+ * seed exact — a preset's 5,33 drops of Ca are stored as 0,267 mL, so "GH 94"
+ * reads 94 until the student actually moves something.
+ *
+ * Its own concentrate list, too: it renders without its base preset, which
+ * Juliana may rename or drop in a later import.
+ */
+export interface CustomRecipe {
+  id: string;
+  name: string;
+  /** The preset it started from — for the "era" comparison and the chip. */
+  base_recipe_id: string;
+  /** `presetFingerprint` of that preset at save time ("base atualizada"). */
+  base_fingerprint: string;
+  /** In mixing order, at most one per target ion. */
+  doses: Dose[];
+}
+
+/** Long enough for "Geisha domingo, V60 da casa"; short enough for a card. */
+export const CUSTOM_NAME_MAX = 60;
 
 /**
  * The importer refuses a `content.json` without `destilada` (all ions zero), so
@@ -115,6 +156,7 @@ const DEFAULT_BASE_WATER_ID = "destilada";
  */
 export function defaultDeviceState(): DeviceState {
   return {
+    schema: DEVICE_SCHEMA,
     owned_concentrate_ids: [],
     prepared_on: {},
     drops_per_ml: content.guards.default_drops_per_ml,
@@ -122,10 +164,12 @@ export function defaultDeviceState(): DeviceState {
     onboarding_done: false,
     substitutions: {},
     base_water_id: DEFAULT_BASE_WATER_ID,
+    custom_recipes: [],
   };
 }
 
 const KNOWN_CONCENTRATE_IDS = new Set(content.concentrates.map((c) => c.id));
+const ION_BY_CONCENTRATE_ID = new Map(content.concentrates.map((c) => [c.id, c.ion]));
 const BASE_WATER_BY_ID = new Map(content.base_waters.map((water) => [water.id, water]));
 const KNOWN_RECIPE_IDS = new Set(content.recipes.map((recipe) => recipe.id));
 /** Juliana's rules as `from>to` — a stored swap must be one of them. */
@@ -176,6 +220,32 @@ function isUsablePrepDate(value: unknown): value is string {
  * invariant gate: nothing reaches React or localStorage without passing through
  * here. Exported for the tests. Pure.
  */
+/** Corrupt JSON is "nothing stored" — it must never block a write that repairs it. */
+function parseOrNull(raw: string | null): unknown {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `schema` a stored blob claims; a blob from before versioning is 1. */
+function schemaOf(raw: unknown): number {
+  const value = raw && typeof raw === "object" ? (raw as { schema?: unknown }).schema : undefined;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 1;
+}
+
+/**
+ * Bring a stored blob up to {@link DEVICE_SCHEMA}, BEFORE the gate reads it.
+ * v1 is the first version, so today the only step is stamping a pre-versioning
+ * blob as 1; a future v2 adds its step here and the gate stays shape-only.
+ * Exported for the tests. Pure.
+ */
+export function migrate(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  return { ...raw, schema: schemaOf(raw) };
+}
+
 export function sanitizeDeviceState(raw: unknown): DeviceState {
   const defaults = defaultDeviceState();
   if (!raw || typeof raw !== "object") return defaults;
@@ -220,6 +290,8 @@ export function sanitizeDeviceState(raw: unknown): DeviceState {
   }
 
   return {
+    schema: DEVICE_SCHEMA,
+    custom_recipes: sanitizeCustomRecipes(r.custom_recipes),
     owned_concentrate_ids: owned,
     prepared_on,
     drops_per_ml: positiveOr(r.drops_per_ml, defaults.drops_per_ml),
@@ -232,6 +304,60 @@ export function sanitizeDeviceState(raw: unknown): DeviceState {
         ? r.base_water_id
         : defaults.base_water_id,
   };
+}
+
+/**
+ * The gate for S6's recipes. A recipe survives with a non-empty name, a unique
+ * id and at least one dose; a dose survives with a string concentrate id, a
+ * finite non-negative amount, and (for a bottle content ships) an ion no
+ * earlier dose already supplies — `computeRecipe`'s one-bottle-per-ion
+ * precondition, enforced here because this is the one door every stored recipe
+ * comes through.
+ *
+ * USER DATA IS NOT CONTENT. Unlike a swap or an owned id — mirrors of Juliana's
+ * catalogue — a recipe is something the student made. A dose whose concentrate
+ * her current import does not ship is KEPT (the engine reports it as
+ * unavailable and leaves it out of the maths), and so is a recipe whose base
+ * preset is gone: a content import must never delete a student's work.
+ */
+function sanitizeCustomRecipes(raw: unknown): CustomRecipe[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const kept: CustomRecipe[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Partial<CustomRecipe>;
+    const name = typeof r.name === "string" ? r.name.trim().slice(0, CUSTOM_NAME_MAX) : "";
+    if (typeof r.id !== "string" || !r.id || seen.has(r.id) || !name) continue;
+
+    const ions = new Set<string>();
+    const doses: Dose[] = [];
+    const ids = new Set<string>();
+    for (const dose of Array.isArray(r.doses) ? r.doses : []) {
+      const id: unknown = dose?.concentrate_id;
+      const ml: unknown = dose?.ml_per_l;
+      if (typeof id !== "string" || !id || ids.has(id)) continue;
+      if (typeof ml !== "number" || !Number.isFinite(ml) || ml < 0) continue;
+      const ion = ION_BY_CONCENTRATE_ID.get(id);
+      if (ion) {
+        if (ions.has(ion)) continue;
+        ions.add(ion);
+      }
+      ids.add(id);
+      doses.push({ concentrate_id: id, ml_per_l: ml });
+    }
+    if (doses.length === 0) continue;
+
+    seen.add(r.id);
+    kept.push({
+      id: r.id,
+      name,
+      base_recipe_id: typeof r.base_recipe_id === "string" ? r.base_recipe_id : "",
+      base_fingerprint: typeof r.base_fingerprint === "string" ? r.base_fingerprint : "",
+      doses,
+    });
+  }
+  return kept;
 }
 
 /**
@@ -266,7 +392,7 @@ export function readDeviceState(): DeviceState {
   if (!store) return defaultDeviceState();
   try {
     const raw = store.getItem(STORAGE_KEY);
-    return sanitizeDeviceState(raw ? JSON.parse(raw) : null);
+    return sanitizeDeviceState(migrate(raw ? JSON.parse(raw) : null));
   } catch {
     return defaultDeviceState();
   }
@@ -287,6 +413,13 @@ function persist(state: DeviceState): boolean {
   // this is the documented degraded mode, not a failure of this write.
   if (!store) return false;
   try {
+    // A blob written by a NEWER build (the student opened an older cached
+    // version) is not ours to rewrite: this build would sanitise away every
+    // field it does not know. Run in memory only and leave the blob alone.
+    if (schemaOf(parseOrNull(store.getItem(STORAGE_KEY))) > DEVICE_SCHEMA) {
+      console.warn(`[salis] ${STORAGE_KEY} is from a newer version; not overwriting it`);
+      return false;
+    }
     store.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch (error) {
@@ -318,6 +451,7 @@ const SERVER_SNAPSHOT: DeviceState = (() => {
   Object.freeze(defaults.owned_concentrate_ids);
   Object.freeze(defaults.prepared_on);
   Object.freeze(defaults.substitutions);
+  Object.freeze(defaults.custom_recipes);
   return Object.freeze(defaults);
 })();
 
@@ -476,6 +610,22 @@ export function setSubstitution(
 /** The starting water (S2's "Água de partida" chip). Unknown ids are dropped. */
 export function setBaseWater(id: string): boolean {
   return commit(() => ({ base_water_id: id }));
+}
+
+/**
+ * Save an S6 recipe: replaces the one with the same id, or appends it.
+ *
+ * `true` only when the recipe passed the gate AND reached storage. An unusable
+ * recipe (no name, no dose) is refused BEFORE the write — upserting it would
+ * let the gate drop it and take the stored version with the same id along.
+ */
+export function saveCustomRecipe(recipe: CustomRecipe): boolean {
+  if (sanitizeCustomRecipes([recipe]).length === 0) return false;
+  return commit((prev) => ({
+    custom_recipes: prev.custom_recipes.some((r) => r.id === recipe.id)
+      ? prev.custom_recipes.map((r) => (r.id === recipe.id ? recipe : r))
+      : [...prev.custom_recipes, recipe],
+  }));
 }
 
 /** S0 is done; a returning user goes straight to the recipes. */
