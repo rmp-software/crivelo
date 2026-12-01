@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
-import { computeRecipe, type DoseRow } from "@/engine/dosing";
+import type { DoseRow } from "@/engine/dosing";
 import type { Recipe } from "@/engine/types";
 import { content } from "../../../content";
 import { baseWaterOf, useDeviceStore } from "../../../device-store";
@@ -18,7 +18,7 @@ import {
   isJugReady,
   isMissing,
 } from "../format";
-import { withChosenSubstitutions } from "../substitution";
+import { recipeAsChosen } from "../substitution";
 import { rowWarningText } from "../warnings";
 
 /**
@@ -84,15 +84,7 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
   const baseWater = baseWaterOf(state);
   // The swaps S2 applied (RMP-260), read from the same store entry with the
   // same helper, so this jug is the one S2 showed.
-  const result = withChosenSubstitutions(computeRecipe({
-    recipe,
-    baseWater,
-    concentrates: content.concentrates,
-    minerals: content.minerals,
-    guards: content.guards,
-    drops_per_ml: state.drops_per_ml,
-    volume_l: waterMl / 1000,
-  }), state.substitutions[recipe.id], owned);
+  const result = recipeAsChosen(recipe, state);
   const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
 
   // `loaded` is false on the hydration render, where the store still holds the

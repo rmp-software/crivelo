@@ -13,7 +13,7 @@ import {
 } from "@crivelo/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@crivelo/ui/toggle-group";
 import { cn } from "@crivelo/ui/lib/utils";
-import { computeRecipe, type DoseRow } from "@/engine/dosing";
+import type { DoseRow } from "@/engine/dosing";
 import type { BaseWater, IonKey, IonProfile, Recipe } from "@/engine/types";
 import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
@@ -45,9 +45,11 @@ import {
 import {
   substitutionNote,
   substitutionOffer,
-  withChosenSubstitutions,
+  recipeAsChosen,
 } from "./substitution";
-import { recipeWarningTexts, rowWarningText } from "./warnings";
+import { RecipeWarnings } from "./recipe-warnings";
+import { rowWarningText } from "./warnings";
+import { EspressoBadge } from "../espresso-badge";
 
 /** Row identity needs the salt's full name; the dose rows carry only its id. */
 const MINERAL_NAME_BY_ID = new Map(
@@ -104,16 +106,9 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   // RMP-260: the swaps the student chose, re-applied on every render from the
   // device store — the same call S3 makes, so both screens dose one jug. The
   // engine recomputes the swapped row from the substitute's own ion yield.
-  const result = withChosenSubstitutions(computeRecipe({
-    recipe,
-    baseWater,
-    concentrates: content.concentrates,
-    minerals: content.minerals,
-    guards: content.guards,
-    drops_per_ml: state.drops_per_ml,
-    volume_l: waterMl / 1000,
-  }), state.substitutions[recipe.id], owned);
+  const result = recipeAsChosen(recipe, state);
   const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
+  const espressoOk = loaded && result.espresso_safe;
 
   // `loaded` is false on the hydration render, where the store still holds the
   // server defaults — an empty shelf. Ownership is therefore UNKNOWN, not
@@ -133,13 +128,6 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   const haveConcentrate = (concentrateId: string) =>
     loaded ? owned.has(concentrateId) : null;
 
-  // Every warning the engine raised, in Juliana's Portuguese and split by the
-  // scope the copy module declares (`./warnings.ts`): the recipe's own warnings
-  // go in the list under the summary, and the row-scoped ones are handed to the
-  // row they describe. A student doses row by row, so a flag about one bottle
-  // three sections further down is a flag they will not read.
-  const recipeWarnings = recipeWarningTexts(result.warnings);
-
   return (
     <>
       <TopBar
@@ -155,10 +143,18 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
       <div className="flex flex-col gap-6 px-gutter pt-1 pb-8">
         <div className="flex flex-col gap-1">
           <p className="text-pretty text-body text-fg-2">{recipe.promise_pt}</p>
-          {recipe.methods.length > 0 && (
-            <p className="text-body-sm text-fg-3">
-              {recipe.methods.join(", ")}.
-            </p>
+          {/* The badge rides with the methods: both say what the water is
+              for. `loaded`-gated like the card's — before the store is read the
+              swaps are unknown, and a swap can remove the badge. */}
+          {(recipe.methods.length > 0 || espressoOk) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {recipe.methods.length > 0 && (
+                <p className="text-body-sm text-fg-3">
+                  {recipe.methods.join(", ")}.
+                </p>
+              )}
+              {espressoOk && <EspressoBadge />}
+            </div>
           )}
         </div>
 
@@ -194,18 +190,7 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
           tds={result.tds_estimate}
         />
 
-        {recipeWarnings.length > 0 && (
-          <ul className="flex flex-col gap-2">
-            {recipeWarnings.map((copy) => (
-              <li
-                key={copy}
-                className="rounded-md bg-warning-soft px-4 py-2.5 text-body-sm text-warning-ink"
-              >
-                <Quantities text={copy} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <RecipeWarnings warnings={result.warnings} />
 
         <MixingOrder rows={result.rows} />
 
