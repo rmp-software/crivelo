@@ -18,6 +18,7 @@ import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
 import { content } from "../../content";
 import { setWaterMl, useDeviceStore } from "../../device-store";
+import { SensoryPlane } from "../../sensory-plane";
 import { Num, Quantities } from "../../quantities";
 import { TopBar } from "../../top-bar";
 import {
@@ -146,6 +147,10 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
             </p>
           )}
         </div>
+
+        {/* Where the handoff's RecipeDetailScreen puts it: full width under
+            the promise, the other presets as ghosts for context. */}
+        <SensoryPlane focus={recipe} recipes={content.recipes} />
 
         <WaterStepper waterMl={waterMl} />
 

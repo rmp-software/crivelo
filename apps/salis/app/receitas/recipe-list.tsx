@@ -9,6 +9,7 @@ import { cn } from "@crivelo/ui/lib/utils";
 import type { Recipe } from "@/engine/types";
 import { content } from "../content";
 import { useDeviceStore } from "../device-store";
+import { SensoryPlane } from "../sensory-plane";
 import { countMissing } from "./missing";
 
 /** Which collection the segmented control is showing. */
@@ -151,9 +152,7 @@ function RecipeCard({
             {recipe.promise_pt}
           </span>
         </div>
-        {/* RMP-262 adds the 56 px sensory-plane thumbnail here. Nothing is
-            reserved for it: an empty box would read as a broken image, and the
-            text column is already the flexible half of this row. */}
+        <SensoryPlane thumb focus={recipe} />
       </div>
 
       <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-dashed border-border-strong pt-3">
