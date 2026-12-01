@@ -9,6 +9,9 @@ import { defineConfig } from "vitest/config";
 // The `@/*` alias is mirrored from tsconfig because `app/` imports the content
 // JSON through it, the way Next does.
 export default defineConfig({
+  // tsconfig's `jsx: "preserve"` is for Next; Vitest needs the automatic
+  // runtime to render the lesson markdown component in `app/aprender`.
+  esbuild: { jsx: "automatic" },
   resolve: {
     alias: { "@": fileURLToPath(new URL(".", import.meta.url)) },
   },
