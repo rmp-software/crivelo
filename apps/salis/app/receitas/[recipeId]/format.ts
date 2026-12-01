@@ -100,12 +100,14 @@ export function formatMgPerL(mgPerL: number): string {
  * the next row's hero count off a 390 px frame.
  *
  * The order is the student's order, not the engine's:
- *  - `missing` first — it is the only interactive note and the only one that
+ *  - `covered-by-base` first (RMP-261): the starting water already holds this
+ *    ion, so the row doses nothing and needs no bottle — offering a swap or a
+ *    prep recipe for it would send the student after a bottle they do not
+ *    need, and a measuring hint would be about nothing. Reachable whenever the
+ *    chosen base water (S2's "Água de partida" chip) meets a target.
+ *  - `missing` next — it is the only interactive note and the only one that
  *    leads anywhere, and nothing else about a bottle they do not have is
  *    actionable.
- *  - `covered-by-base` next: the dose is zero, so a measuring hint about it
- *    would be about nothing. (Unreachable while the base water is distilled —
- *    see BASE_WATER — and live again the day RMP-261 lets a student pick one.)
  *  - `expired` over `high-drop-count`, because the shelf-life ⚠ has no other
  *    carrier on the row, while a high drop count already flipped the row's hero
  *    number to millilitres with the drops printed under it: the band is that
@@ -131,8 +133,8 @@ export function rowNoteKind(flags: {
   highDropCount: boolean;
   hasPrepDate: boolean;
 }): RowNoteKind {
-  if (flags.missing) return "missing";
   if (flags.coveredByBase) return "covered-by-base";
+  if (flags.missing) return "missing";
   if (flags.expired) return "expired";
   if (flags.highDropCount) return "high-drop-count";
   return flags.hasPrepDate ? "prepared-on" : "none";
@@ -184,4 +186,29 @@ const SEPARATOR = /([.,])/;
 
 export function splitSeparators(value: string): string[] {
   return value.split(SEPARATOR);
+}
+
+/**
+ * Whether a row's bottle is KNOWN to be missing — the dim, the dashed rule and
+ * the "Usar…" / "Preparar" offers on S2 and S3. `null` ownership (the hydration
+ * render) is unknown, not missing. A row the base water covers doses nothing,
+ * so it needs no bottle and is never missing (RMP-261).
+ */
+export function isMissing(have: boolean | null, coveredByBase: boolean): boolean {
+  return have === false && !coveredByBase;
+}
+
+/**
+ * S3's "Pronto para usar": every row that doses something has been ticked. A
+ * row the base water covers has nothing to dose, so it is pre-satisfied — and a
+ * jug whose every row is covered is ready as it is.
+ */
+export function isJugReady(
+  rows: readonly { concentrate_id: string; covered_by_base: boolean }[],
+  ticked: readonly string[],
+): boolean {
+  return (
+    rows.length > 0 &&
+    rows.every((row) => row.covered_by_base || ticked.includes(row.concentrate_id))
+  );
 }
