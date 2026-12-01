@@ -459,6 +459,10 @@ export function applySubstitution(
     (concentrate) => concentrate.mineral_id === equivalence.to_mineral_id
   );
   if (!substitute) return result;
+  // The substitute's bottle is already a row of this recipe: swapping would
+  // put it in twice and dose its ion twice over — `ComputeRecipeInput`'s
+  // one-concentrate-per-ion precondition. A no-op, like every refused swap.
+  if (result.rows.some((row) => row.concentrate_id === substitute.id)) return result;
 
   // Keep the mixing order: the substitute takes the original's slot.
   const concentrateIds = input.recipe.concentrate_ids.map((id) =>
@@ -477,13 +481,26 @@ export function applySubstitution(
     concentrates,
   });
 
+  // A recipe can need two swaps (both its Mg and its HCO3 bottle missing), and
+  // each call recomputes the rows from scratch — so the marks an earlier swap
+  // left must be carried over, or chaining forgets every swap but the last.
+  const earlierMarks = new Map(
+    result.rows.flatMap((row) =>
+      row.substituted_for_mineral_id
+        ? [[row.concentrate_id, row.substituted_for_mineral_id] as const]
+        : []
+    )
+  );
+
   return {
     ...recomputed,
-    rows: recomputed.rows.map((row) =>
-      row.concentrate_id === substitute.id
-        ? { ...row, substituted_for_mineral_id: equivalence.from_mineral_id }
-        : row
-    ),
+    rows: recomputed.rows.map((row) => {
+      const from =
+        row.concentrate_id === substitute.id
+          ? equivalence.from_mineral_id
+          : earlierMarks.get(row.concentrate_id);
+      return from ? { ...row, substituted_for_mineral_id: from } : row;
+    }),
     substitution: {
       from_mineral_id: equivalence.from_mineral_id,
       to_mineral_id: equivalence.to_mineral_id,
