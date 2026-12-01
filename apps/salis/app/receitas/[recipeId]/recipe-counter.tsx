@@ -17,7 +17,8 @@ import type { BaseWater, IonKey, IonProfile, Recipe } from "@/engine/types";
 import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
 import { content } from "../../content";
-import { setWaterMl, useDeviceStore } from "../../device-store";
+import { setSubstitution, setWaterMl, useDeviceStore } from "../../device-store";
+import { Formula } from "../../formula";
 import { SensoryPlane } from "../../sensory-plane";
 import { Num, Quantities } from "../../quantities";
 import { TopBar } from "../../top-bar";
@@ -33,6 +34,11 @@ import {
   rowNoteKind,
   stepWaterMl,
 } from "./format";
+import {
+  substitutionNote,
+  substitutionOffer,
+  withChosenSubstitutions,
+} from "./substitution";
 import { recipeWarningTexts, rowWarningText } from "./warnings";
 
 /**
@@ -92,7 +98,11 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   const { state, loaded } = useDeviceStore();
 
   const waterMl = clampWaterMl(state.water_ml);
-  const result = computeRecipe({
+  const owned = new Set(state.owned_concentrate_ids);
+  // RMP-260: the swaps the student chose, re-applied on every render from the
+  // device store — the same call S3 makes, so both screens dose one jug. The
+  // engine recomputes the swapped row from the substitute's own ion yield.
+  const result = withChosenSubstitutions(computeRecipe({
     recipe,
     baseWater: BASE_WATER,
     concentrates: content.concentrates,
@@ -100,7 +110,8 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
     guards: content.guards,
     drops_per_ml: state.drops_per_ml,
     volume_l: waterMl / 1000,
-  });
+  }), state.substitutions[recipe.id], owned);
+  const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
 
   // `loaded` is false on the hydration render, where the store still holds the
   // server defaults — an empty shelf. Ownership is therefore UNKNOWN, not
@@ -117,7 +128,6 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   // The drop counts are NOT gated this way: they are the reason the screen
   // exists, and the default volume they are computed at is the one the course
   // teaches with.
-  const owned = new Set(state.owned_concentrate_ids);
   const haveConcentrate = (concentrateId: string) =>
     loaded ? owned.has(concentrateId) : null;
 
@@ -132,7 +142,9 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
     <>
       <TopBar
         title={recipe.name_pt}
-        subtitle={`Para ${formatWhole(waterMl)} mL`}
+        // "com substituição" rides on the subtitle, not the <h1>: the title
+        // truncates at 390 px and the marker is the part that would go.
+        subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
         backHref="/receitas"
         // NO rightAction. The wireframe shows `⋯` there, but the only thing it
         // would hold is "Salvar como minha receita" (RMP-264), and a control
@@ -160,8 +172,10 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
             {result.rows.map((row) => (
               <li key={row.concentrate_id}>
                 <DoseRowCard
+                  recipeId={recipe.id}
                   row={row}
                   have={haveConcentrate(row.concentrate_id)}
+                  owned={owned}
                   preparedOn={state.prepared_on[row.concentrate_id]}
                   warning={rowWarningText(result.warnings, row.concentrate_id)}
                 />
@@ -343,12 +357,17 @@ function StepButton({
  * emptied: a student who is one bottle short still gets to make the other two.
  */
 function DoseRowCard({
+  recipeId,
   row,
   have,
+  owned,
   preparedOn,
   warning,
 }: {
+  recipeId: string;
   row: DoseRow;
+  /** The shelf, for the substitution offer. */
+  owned: ReadonlySet<string>;
   /** `null` before the device state loads: neither owned nor missing. */
   have: boolean | null;
   /**
@@ -398,6 +417,11 @@ function DoseRowCard({
           <span className="truncate text-body-sm text-fg-3">
             {MINERAL_NAME_BY_ID.get(row.mineral_id)}
           </span>
+          {/* Its own line, as on S3: beside the label or the name it truncated
+              one of them, and both say which bottle this is. */}
+          {row.substituted_for_mineral_id && (
+            <span className="text-body-sm text-fg-3">(substituto)</span>
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <p className="flex items-baseline gap-1">
@@ -417,8 +441,17 @@ function DoseRowCard({
         </div>
       </div>
 
+      {row.substituted_for_mineral_id && (
+        <SwapNote
+          recipeId={recipeId}
+          fromMineralId={row.substituted_for_mineral_id}
+          toMineralId={row.mineral_id}
+        />
+      )}
       <RowNote
+        recipeId={recipeId}
         row={row}
+        owned={owned}
         missing={missing}
         preparedOn={preparedOn}
         warning={warning}
@@ -470,12 +503,16 @@ function DoseRowCard({
  * numbers row), not with an invisible box.
  */
 function RowNote({
+  recipeId,
   row,
+  owned,
   missing,
   preparedOn,
   warning,
 }: {
+  recipeId: string;
   row: DoseRow;
+  owned: ReadonlySet<string>;
   missing: boolean;
   preparedOn: string | undefined;
   warning: string | undefined;
@@ -502,8 +539,38 @@ function RowNote({
   const shape =
     "flex min-h-tap-min items-center gap-2 px-4 py-2.5 text-body-sm";
 
-  // The only way out of a missing row in this phase. RMP-260 adds the in-row
-  // substitution offer ("Usar NaHCO₃"), for the equivalences Juliana authored.
+  // RMP-260: a missing row whose mineral has one of Juliana's equivalences, with
+  // the substitute on the shelf, offers the swap IN the row — her note under
+  // it — instead of the prep CTA (`docs/01-v1-plan.md` § Linha apagada: one of
+  // two offers). The one exception to the band's single line: the note is the
+  // whole reason to trust the swap, so it wraps rather than truncates. It is
+  // Juliana's fixed text, so the height does not move with the volume.
+  const offer = kind === "missing" ? substitutionOffer(row.mineral_id, owned) : null;
+  if (offer) {
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          setSubstitution(recipeId, row.mineral_id, offer.rule.to_mineral_id)
+        }
+        className={cn(
+          shape,
+          "w-full cursor-pointer bg-warning-soft text-left text-warning-ink",
+          "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring",
+        )}
+      >
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-semibold">
+            Usar <Formula formula={offer.mineral.formula} />
+          </span>
+          <span className="text-pretty">{offer.rule.note_pt}</span>
+        </span>
+        <Glyph name="chevron-right" className="size-4.5 shrink-0" />
+      </button>
+    );
+  }
+
+  // No substitute on the shelf: the prep recipe is the way out.
   if (kind === "missing") {
     return (
       <Link
@@ -586,6 +653,43 @@ function RowNote({
   // Nothing to say: an owned bottle with no prep date, and every row on the
   // hydration render. The card ends at its numbers.
   return null;
+}
+
+/**
+ * A swapped row's own band (RMP-260): Juliana's note on what changes in the
+ * cup, and the way back. Its OWN element, above the row's note band rather
+ * than one of its kinds — a substitute has its own ion yield, which is exactly
+ * when `high_drop_count` can newly fire, and its own bottle's shelf life. The
+ * swap must never be the reason a warning or a prep date goes unseen, so both
+ * bands render.
+ */
+function SwapNote({
+  recipeId,
+  fromMineralId,
+  toMineralId,
+}: {
+  recipeId: string;
+  fromMineralId: string;
+  toMineralId: string;
+}) {
+  return (
+    <div className="flex min-h-tap-min items-center gap-2 bg-surface-sunken py-2.5 pr-2 pl-4 text-body-sm text-fg-2">
+      {/* Wraps rather than truncates: her note is fixed content, so the band's
+          height cannot move with the volume or the dropper — and the end of
+          the note ("adiciona sódio") is the part that matters. */}
+      <span className="flex-1 text-pretty">
+        {substitutionNote(fromMineralId, toMineralId)}
+      </span>
+      <button
+        type="button"
+        aria-label="Desfazer substituição"
+        onClick={() => setSubstitution(recipeId, fromMineralId, null)}
+        className="-my-2.5 flex min-h-tap-min shrink-0 cursor-pointer items-center px-2 font-semibold text-link focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+      >
+        Desfazer
+      </button>
+    </div>
+  );
 }
 
 /**

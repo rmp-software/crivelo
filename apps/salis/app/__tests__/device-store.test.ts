@@ -13,6 +13,7 @@ import {
   sanitizeDeviceState,
   setCalibration,
   setPreparedOn,
+  setSubstitution,
   setWaterMl,
   subscribe,
   toggleOwned,
@@ -131,6 +132,7 @@ describe("defaults", () => {
       drops_per_ml: content.guards.default_drops_per_ml,
       water_ml: DEFAULT_WATER_ML,
       onboarding_done: false,
+      substitutions: {},
     });
   });
 
@@ -844,5 +846,27 @@ describe("writes merge against the device, not a stale snapshot", () => {
     expect(getSnapshot().owned_concentrate_ids).toEqual([FIRST]);
     toggleOwned(FIRST);
     expect(getSnapshot().owned_concentrate_ids).toEqual([]);
+  });
+});
+
+describe("substitutions (RMP-260)", () => {
+  it("keeps only Juliana's rules, on recipes that exist", () => {
+    expect(
+      sanitizeDeviceState({
+        substitutions: {
+          leve: { khco3: "nahco3", khco3x: "nahco3", "mgso4-7h2o": "khco3" },
+          "no-such-recipe": { khco3: "nahco3" },
+          equilibrada: "junk",
+        },
+      }).substitutions,
+    ).toEqual({ leve: { khco3: "nahco3" } });
+  });
+
+  it("applies a swap and undoes it", () => {
+    installStorage();
+    setSubstitution("leve", "khco3", "nahco3");
+    expect(getSnapshot().substitutions).toEqual({ leve: { khco3: "nahco3" } });
+    setSubstitution("leve", "khco3", null);
+    expect(getSnapshot().substitutions).toEqual({});
   });
 });

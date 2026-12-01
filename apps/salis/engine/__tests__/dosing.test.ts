@@ -449,6 +449,43 @@ describe("substitution KHCO3 → NaHCO3", () => {
     );
     expect(withSulfate.espresso_safe).toBe(true);
   });
+
+  it("is a no-op when the substitute's bottle is already a row — no duplicate", () => {
+    // Synthetic: the importer rejects two HCO3 rows, but a custom recipe (S6)
+    // or a hand-built input must not get one doubled by a swap either.
+    const both = computeRecipe(
+      input({
+        recipe: recipe("r", { HCO3: 30 }, [khco3.id, nahco3.id]),
+        concentrates: [khco3, nahco3],
+      })
+    );
+    expect(applySubstitution(both, rule, [nahco3])).toBe(both);
+  });
+
+  it("keeps an earlier swap's mark when a second swap is chained", () => {
+    const cacl2 = concentrateAtIonPpm("ca-30k", MINERALS.calcium_chloride, 30_000);
+    const caso4 = concentrateAtIonPpm("caso4-30k", MINERALS.gypsum, 30_000);
+    const both = computeRecipe(
+      input({
+        recipe: recipe("r", { Ca: 25, HCO3: 30 }, [cacl2.id, khco3.id]),
+        concentrates: [cacl2, khco3],
+      })
+    );
+    const once = applySubstitution(both, rule, [nahco3, caso4]);
+    const twice = applySubstitution(
+      once,
+      {
+        from_mineral_id: MINERALS.calcium_chloride.id,
+        to_mineral_id: MINERALS.gypsum.id,
+        note_pt: "Menos corpo, mais clareza.",
+      },
+      [nahco3, caso4]
+    );
+    expect(twice.rows.map((row) => row.substituted_for_mineral_id)).toEqual([
+      MINERALS.calcium_chloride.id,
+      MINERALS.khco3.id,
+    ]);
+  });
 });
 
 // ---------------------------------------------------------------------------

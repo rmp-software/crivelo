@@ -11,6 +11,7 @@ import { useDeviceStore } from "../../../device-store";
 import { Num, Quantities } from "../../../quantities";
 import { TopBar } from "../../../top-bar";
 import { clampWaterMl, dropsUnit, formatMl, formatWhole } from "../format";
+import { withChosenSubstitutions } from "../substitution";
 import { rowWarningText } from "../warnings";
 
 /**
@@ -82,7 +83,10 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
   useScreenWakeLock();
 
   const waterMl = clampWaterMl(state.water_ml);
-  const result = computeRecipe({
+  const owned = new Set(state.owned_concentrate_ids);
+  // The swaps S2 applied (RMP-260), read from the same store entry with the
+  // same helper, so this jug is the one S2 showed.
+  const result = withChosenSubstitutions(computeRecipe({
     recipe,
     baseWater: BASE_WATER,
     concentrates: content.concentrates,
@@ -90,14 +94,14 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
     guards: content.guards,
     drops_per_ml: state.drops_per_ml,
     volume_l: waterMl / 1000,
-  });
+  }), state.substitutions[recipe.id], owned);
+  const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
 
   // `loaded` is false on the hydration render, where the store still holds the
   // server defaults — an empty shelf. Ownership is therefore UNKNOWN, not
   // false: `null` until the device has been read, exactly as S2 does it
   // (`../recipe-counter.tsx` § RecipeCounter). Defaulting to "missing" would
   // dim every tile for one frame on every cold launch.
-  const owned = new Set(state.owned_concentrate_ids);
   const haveConcentrate = (concentrateId: string) =>
     loaded ? owned.has(concentrateId) : null;
 
@@ -116,7 +120,7 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
     <>
       <TopBar
         title={recipe.name_pt}
-        subtitle={`Para ${formatWhole(waterMl)} mL`}
+        subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
         // The wireframe draws this control as ✕; it is a chevron here because
         // `TopBar` owns the back control's shape and every pushed screen in the
         // app uses the same one. It goes back to S2 rather than to the list:
@@ -292,6 +296,19 @@ function DoseTile({
           >
             {MINERAL_NAME_BY_ID.get(row.mineral_id)}
           </span>
+          {/* RMP-260: its own line, like "por último". Beside the label it
+              truncated the sticker; beside the name it truncated the salt
+              ("Bicarbonato d…") — and which bicarbonate is the whole point. */}
+          {row.substituted_for_mineral_id && (
+            <span
+              className={cn(
+                "text-body-sm",
+                done ? "text-success-ink" : "text-fg-3",
+              )}
+            >
+              (substituto)
+            </span>
+          )}
           {last && (
             <span
               className={cn(

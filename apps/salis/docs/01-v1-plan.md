@@ -308,7 +308,7 @@ Worked example: 49,2 g KHCO₃ in 1.000 mL, HCO₃ fraction 0,61, so 30 mg HCO�
 - No inventory: every row dimmed, one banner "Comece pelo Mg" linking to its prep recipe. The recipe still shows its drops.
 - Empty *Minhas receitas*: a single card that opens S6 with "Mais doce" as base.
 - Preset updated by Juliana after a user copied it: the copy keeps its drops and gets a "base atualizada" chip.
-- Substitution applied: the recipe title carries "com substituição" and S3 labels the tile "(substituto)".
+- Substitution applied: the recipe's top-bar subtitle carries "com substituição" (not the title itself, which truncates at 390 px and would cut exactly the marker) and S3 labels the tile "(substituto)".
 
 ## Scope
 

@@ -79,6 +79,15 @@ export interface DeviceState {
   water_ml: number;
   /** Set once S0 finishes, so a returning user never sees onboarding again. */
   onboarding_done: boolean;
+  /**
+   * The swaps the student chose on S2 (RMP-260): recipe id → { mineral the
+   * recipe calls for → the mineral used instead }. Persisted, not held in a
+   * screen, because S3 must dose the same jug S2 showed — after the push, a
+   * reload mid-prep, or a deep link. Each pair must be one of Juliana's
+   * `content.equivalences`; the screens apply it only while the original
+   * bottle is still missing and the substitute is still owned.
+   */
+  substitutions: Record<string, Record<string, string>>;
 }
 
 /**
@@ -96,10 +105,16 @@ export function defaultDeviceState(): DeviceState {
     drops_per_ml: content.guards.default_drops_per_ml,
     water_ml: DEFAULT_WATER_ML,
     onboarding_done: false,
+    substitutions: {},
   };
 }
 
 const KNOWN_CONCENTRATE_IDS = new Set(content.concentrates.map((c) => c.id));
+const KNOWN_RECIPE_IDS = new Set(content.recipes.map((recipe) => recipe.id));
+/** Juliana's rules as `from>to` — a stored swap must be one of them. */
+const KNOWN_SWAPS = new Set(
+  content.equivalences.map((rule) => `${rule.from_mineral_id}>${rule.to_mineral_id}`),
+);
 
 /** A stored number is only usable if it is finite and positive — it divides. */
 function positiveOr(value: unknown, fallback: number): number {
@@ -172,12 +187,28 @@ export function sanitizeDeviceState(raw: unknown): DeviceState {
     }
   }
 
+  // A swap survives only while it names a recipe that exists and a rule she
+  // still ships — a rule her next import drops must stop applying, not linger.
+  const substitutions: Record<string, Record<string, string>> = {};
+  if (r.substitutions && typeof r.substitutions === "object") {
+    for (const [recipeId, swaps] of Object.entries(r.substitutions)) {
+      if (!KNOWN_RECIPE_IDS.has(recipeId) || !swaps || typeof swaps !== "object") {
+        continue;
+      }
+      const kept = Object.entries(swaps).filter(
+        ([from, to]) => KNOWN_SWAPS.has(`${from}>${String(to)}`),
+      );
+      if (kept.length > 0) substitutions[recipeId] = Object.fromEntries(kept);
+    }
+  }
+
   return {
     owned_concentrate_ids: owned,
     prepared_on,
     drops_per_ml: positiveOr(r.drops_per_ml, defaults.drops_per_ml),
     water_ml: positiveOr(r.water_ml, defaults.water_ml),
     onboarding_done: r.onboarding_done === true,
+    substitutions,
   };
 }
 
@@ -252,6 +283,7 @@ const SERVER_SNAPSHOT: DeviceState = (() => {
   const defaults = defaultDeviceState();
   Object.freeze(defaults.owned_concentrate_ids);
   Object.freeze(defaults.prepared_on);
+  Object.freeze(defaults.substitutions);
   return Object.freeze(defaults);
 })();
 
@@ -387,6 +419,24 @@ export function setCalibration(dropsPerMl: number): boolean {
 /** The water volume the user is dosing for, in mL (S1/S2). */
 export function setWaterMl(ml: number): boolean {
   return commit(() => ({ water_ml: ml }));
+}
+
+/**
+ * Use `toMineralId` in place of `fromMineralId` in one recipe (S2's "Usar …"),
+ * or undo that swap with `null`. A pair that is not one of Juliana's rules is
+ * dropped by the gate.
+ */
+export function setSubstitution(
+  recipeId: string,
+  fromMineralId: string,
+  toMineralId: string | null,
+): boolean {
+  return commit((prev) => {
+    const swaps = { ...prev.substitutions[recipeId] };
+    if (toMineralId) swaps[fromMineralId] = toMineralId;
+    else delete swaps[fromMineralId];
+    return { substitutions: { ...prev.substitutions, [recipeId]: swaps } };
+  });
 }
 
 /** S0 is done; a returning user goes straight to the recipes. */
