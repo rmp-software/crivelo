@@ -1,7 +1,7 @@
 import { applySubstitution, computeRecipe, type RecipeResult } from "@/engine/dosing";
 import type { Concentrate, Equivalence, Mineral, Recipe } from "@/engine/types";
 import { content } from "../../content";
-import { baseWaterOf, type DeviceState } from "../../device-store";
+import { baseWaterOf, defaultDeviceState, type DeviceState } from "../../device-store";
 import { clampWaterMl } from "./format";
 
 /**
@@ -89,4 +89,24 @@ export function recipeAsChosen(recipe: Recipe, state: DeviceState): RecipeResult
     state.substitutions[recipe.id],
     new Set(state.owned_concentrate_ids),
   );
+}
+
+/**
+ * A PRESET's S1 card: the student's swaps, but always on destilada.
+ *
+ * RMP-261's rule: a preset card's GH/KH are the importer's destilada figures,
+ * a stable property of the recipe. Everything else the card says about the
+ * water — the espresso badge, "ver aviso" — must come from that SAME water, or
+ * a card would pair destilada's numbers with Minalba's warning. S2 is where the
+ * device's starting water applies.
+ *
+ * The asymmetry with an S6 card is deliberate: a custom recipe's drops sit ON
+ * TOP of the device's water, so its card uses that water for numbers and
+ * warning alike (`minha/custom-recipe.ts` § customAsComputed).
+ */
+export function presetOnCard(recipe: Recipe, state: DeviceState): RecipeResult {
+  return recipeAsChosen(recipe, {
+    ...state,
+    base_water_id: defaultDeviceState().base_water_id,
+  });
 }

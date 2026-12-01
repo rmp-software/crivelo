@@ -3,6 +3,12 @@ import { scaZoneOutline } from "@/engine/dosing";
 import type { PlanePoint, Recipe } from "@/engine/types";
 
 /**
+ * What the chart reads of a recipe: who it is and where it sits. A preset
+ * `Recipe` is one; so is an S6 custom recipe's computed point (RMP-264).
+ */
+export type PlaneMark = Pick<Recipe, "id" | "name_pt" | "plane">;
+
+/**
  * The sensory plane — where a recipe sits between doce ↔ brilhante (x) and
  * leve ↔ forte (y). A property of a recipe, never a destination: a dot on each
  * S1 card, the full chart on S2, and once on Aprender with every preset named.
@@ -31,9 +37,9 @@ export function SensoryPlane({
   thumb = false,
 }: {
   /** The recipe this chart is about. Others in `recipes` become grey ghosts. */
-  focus?: Recipe;
+  focus?: PlaneMark;
   /** Without `focus`, every recipe here is a named marker (Aprender). */
-  recipes?: readonly Recipe[];
+  recipes?: readonly PlaneMark[];
   /** The 56 px card thumbnail: dot only, no words, no zone. */
   thumb?: boolean;
 }) {
@@ -242,7 +248,7 @@ function AxisWords() {
  * ponytail: placement by position only, no collision solver. It reads cleanly
  * for the five shipped presets; if Juliana's real points crowd, nudge here.
  */
-function MarkerName({ recipe }: { recipe: Recipe }) {
+function MarkerName({ recipe }: { recipe: PlaneMark }) {
   const { x, y } = recipe.plane;
   const anchor = x < -0.4 ? "start" : x > 0.4 ? "end" : "middle";
   const dx = anchor === "start" ? -0.1 : anchor === "end" ? 0.1 : 0;
@@ -269,7 +275,7 @@ function side(p: PlanePoint): string {
 }
 
 /** The chart's accessible name: what a sighted reader takes from the dots. */
-function describe(recipes: readonly Recipe[], named: boolean): string {
+function describe(recipes: readonly PlaneMark[], named: boolean): string {
   const places = recipes.map((r) => `${r.name_pt}: ${side(r.plane)}`).join("; ");
   return named
     ? `Plano sensorial com as receitas da Juliana. ${places}.`

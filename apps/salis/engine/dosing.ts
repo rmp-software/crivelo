@@ -128,8 +128,11 @@ export interface ComputeRecipeInput {
    *
    * The importer rejects both shapes. A future custom-recipe builder (S6) must
    * enforce the same rule before calling this.
+   *
+   * Only the fields the calculation reads: a preset `Recipe` satisfies it, and
+   * a custom recipe (`computeFromDoses`) need not invent a name or a promise.
    */
-  recipe: Recipe;
+  recipe: DosingRecipe;
   baseWater: BaseWater;
   /** Any superset of the concentrates the recipe references. */
   concentrates: Concentrate[];
@@ -138,6 +141,12 @@ export interface ComputeRecipeInput {
   drops_per_ml: number;
   volume_l: number;
 }
+
+/** What `computeRecipe` reads of a recipe. `plane` matters only as an override. */
+export type DosingRecipe = Pick<
+  Recipe,
+  "id" | "concentrate_ids" | "targets" | "plane_is_override" | "espresso_safe"
+> & { plane?: PlanePoint };
 
 export interface RecipeResult {
   recipe_id: string;
@@ -415,11 +424,113 @@ export function computeRecipe(input: ComputeRecipeInput): RecipeResult {
     gh_caco3: gh,
     kh_caco3: kh,
     tds_estimate: tdsEstimate(ions),
-    plane: recipe.plane_is_override ? recipe.plane : planeFor(ions),
+    plane: recipe.plane_is_override && recipe.plane ? recipe.plane : planeFor(ions),
     plane_is_override: recipe.plane_is_override,
     espresso_safe: espressoSafe,
     warnings,
     input,
+  };
+}
+
+/** One bottle of a custom recipe (S6): millilitres of concentrate per litre of water. */
+export interface Dose {
+  concentrate_id: string;
+  ml_per_l: number;
+}
+
+/**
+ * S6 · the targets a set of doses reaches on top of a starting water — the
+ * bridge that lets a drops-based custom recipe run through `computeRecipe`, so
+ * its rows, spectator ions, GH/KH, guards and plane come from the one code path
+ * every preset uses. No second copy of the yield maths:
+ *
+ *   added [mg/L] = ml_per_l × ion_mg_per_ml   (the inverse of computeRecipe's
+ *                                              ml = delta × V / ion_mg_per_ml)
+ *   target       = base + added
+ *
+ * so `computeRecipe` recovers `delta = target − base = added` exactly, at any
+ * volume and dropper. Base-relative on purpose: a dose is what goes into the
+ * jug, and the jug starts from whatever water the student has.
+ *
+ * A dose whose concentrate content no longer ships is NOT silently skipped: it
+ * comes back in `unavailable`, so the caller can say so (the device keeps the
+ * dose; a later content import may bring the bottle back).
+ *
+ * PRECONDITION (the same as `ComputeRecipeInput`'s): at most one dose per
+ * target ion. The device store's gate enforces it before a dose reaches here.
+ */
+export function targetsFromDoses(
+  doses: readonly Dose[],
+  concentrates: readonly Concentrate[],
+  baseWater: BaseWater
+): { targets: IonProfile; available: Dose[]; unavailable: Dose[] } {
+  const byId = new Map(concentrates.map((c) => [c.id, c]));
+  const targets: IonProfile = {};
+  const available: Dose[] = [];
+  const unavailable: Dose[] = [];
+  for (const dose of doses) {
+    const concentrate = byId.get(dose.concentrate_id);
+    if (!concentrate) {
+      unavailable.push(dose);
+      continue;
+    }
+    available.push(dose);
+    const ion = concentrate.ion;
+    targets[ion] =
+      (targets[ion] ?? baseWater.ions[ion] ?? 0) +
+      Math.max(0, dose.ml_per_l) * concentrate.ion_mg_per_ml;
+  }
+  return { targets, available, unavailable };
+}
+
+export interface ComputeFromDosesInput extends Omit<ComputeRecipeInput, "recipe"> {
+  /** Identifies the result (`RecipeResult.recipe_id`). */
+  id: string;
+  /** In mixing order, at most one per target ion. */
+  doses: readonly Dose[];
+}
+
+export interface DosesResult extends RecipeResult {
+  /** Doses whose concentrate content no longer ships — excluded from the maths. */
+  unavailable: Dose[];
+}
+
+/**
+ * S6 · a custom recipe — doses in, the same `RecipeResult` a preset gets out.
+ *
+ * Differences from a preset, both deliberate:
+ *  - **The plane is always the formula's** (docs/01 § Plane coordinates:
+ *    "Custom recipes always use the formula"). There is no override to take.
+ *  - **Never espresso-safe.** Juliana's flag certifies HER water; a student who
+ *    moved the drops has left the envelope she checked, so there is no flag to
+ *    pass the chloride rule with.
+ *  - **Nothing is "covered by the base water".** For a preset, a target the
+ *    starting water already meets means "this bottle has nothing to do". For a
+ *    dose, zero means the student set it to zero — it is still their row, at 0,
+ *    and saying "já presente" about it would be a lie.
+ */
+export function computeFromDoses(input: ComputeFromDosesInput): DosesResult {
+  const { id, doses, ...rest } = input;
+  const { targets, available, unavailable } = targetsFromDoses(
+    doses,
+    rest.concentrates,
+    rest.baseWater
+  );
+  const result = computeRecipe({
+    ...rest,
+    recipe: {
+      id,
+      concentrate_ids: available.map((dose) => dose.concentrate_id),
+      targets,
+      plane_is_override: false,
+      espresso_safe: false,
+    },
+  });
+  return {
+    ...result,
+    rows: result.rows.map((row) => ({ ...row, covered_by_base: false })),
+    warnings: result.warnings.filter((warning) => warning.code !== "base_water_covers"),
+    unavailable,
   };
 }
 

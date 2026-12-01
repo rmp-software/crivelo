@@ -11,6 +11,9 @@ import {
   markPrepared,
   readDeviceState,
   resetSnapshotForTests,
+  saveCustomRecipe,
+  DEVICE_SCHEMA,
+  migrate,
   sanitizeDeviceState,
   setCalibration,
   setBaseWater,
@@ -136,6 +139,8 @@ describe("defaults", () => {
       onboarding_done: false,
       substitutions: {},
       base_water_id: "destilada",
+      custom_recipes: [],
+      schema: DEVICE_SCHEMA,
     });
   });
 
@@ -887,5 +892,80 @@ describe("base water (RMP-261)", () => {
     expect(getSnapshot().base_water_id).toBe("bonafont");
     expect(JSON.parse(map.get(STORAGE_KEY)!).base_water_id).toBe("bonafont");
     expect(baseWaterOf(getSnapshot()).ions.Mg).toBe(0.6);
+  });
+});
+
+describe("custom recipes (RMP-264)", () => {
+  const recipe = {
+    id: "r1",
+    name: "Geisha domingo",
+    base_recipe_id: "mais-doce",
+    base_fingerprint: "fp",
+    doses: [{ concentrate_id: "mg-30k", ml_per_l: 0.6 }],
+  };
+
+  it("persists a save, survives a reload, and replaces by id", () => {
+    const map = installStorage();
+    expect(saveCustomRecipe(recipe)).toBe(true);
+    resetSnapshotForTests(); // a reload: the module state is gone, storage is not
+    expect(getSnapshot().custom_recipes).toEqual([recipe]);
+
+    saveCustomRecipe({ ...recipe, name: "Geisha sábado" });
+    expect(getSnapshot().custom_recipes.map((r) => r.name)).toEqual(["Geisha sábado"]);
+    expect(JSON.parse(map.get(STORAGE_KEY)!).custom_recipes).toHaveLength(1);
+  });
+
+  it("never stores an unusable recipe", () => {
+    installStorage();
+    saveCustomRecipe({ ...recipe, name: " " });
+    expect(getSnapshot().custom_recipes).toEqual([]);
+  });
+
+  it("does not touch the other fields", () => {
+    installStorage();
+    setBaseWater("minalba");
+    saveCustomRecipe(recipe);
+    expect(getSnapshot().base_water_id).toBe("minalba");
+  });
+});
+
+describe("schema version and user data (RMP-264)", () => {
+  const recipe = {
+    id: "r1",
+    name: "Geisha domingo",
+    base_recipe_id: "mais-doce",
+    base_fingerprint: "fp",
+    doses: [
+      { concentrate_id: "mg-30k", ml_per_l: 0.6 },
+      { concentrate_id: "renamed-away", ml_per_l: 1 },
+    ],
+  };
+
+  it("reads a pre-versioning blob (no schema) as v1, keeping its fields", () => {
+    expect(migrate({ water_ml: 500 })).toEqual({ water_ml: 500, schema: 1 });
+    installStorage(JSON.stringify({ water_ml: 500, onboarding_done: true }));
+    expect(getSnapshot()).toMatchObject({ schema: DEVICE_SCHEMA, water_ml: 500, onboarding_done: true });
+  });
+
+  it("keeps a dose whose concentrate content no longer ships, across load + commit", () => {
+    const map = installStorage(JSON.stringify({ custom_recipes: [recipe] }));
+    expect(getSnapshot().custom_recipes).toEqual([recipe]);
+    setWaterMl(700); // an unrelated write re-reads, sanitises and persists everything
+    expect(JSON.parse(map.get(STORAGE_KEY)!).custom_recipes).toEqual([recipe]);
+  });
+
+  it("never overwrites a blob written by a newer schema — runs in memory only", () => {
+    const newer = JSON.stringify({ schema: DEVICE_SCHEMA + 1, water_ml: 500, future_field: [1] });
+    const map = installStorage(newer);
+    expect(setWaterMl(700)).toBe(false);
+    expect(getSnapshot().water_ml).toBe(700);
+    expect(map.get(STORAGE_KEY)).toBe(newer);
+  });
+
+  it("reports a refused recipe as not saved, and keeps the stored one", () => {
+    installStorage();
+    saveCustomRecipe(recipe);
+    expect(saveCustomRecipe({ ...recipe, name: "  " })).toBe(false);
+    expect(getSnapshot().custom_recipes).toEqual([recipe]);
   });
 });

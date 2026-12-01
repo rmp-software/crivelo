@@ -597,6 +597,9 @@ function readLessons(records: CsvRecord[], report: Report): Lesson[] {
   return lessons.sort((a, b) => a.order - b.order);
 }
 
+/** The S6 builder's route segment — see `app/receitas/minha/page.tsx`. */
+export const RESERVED_RECIPE_ID = "minha";
+
 /** Flag ids that appear twice — a duplicate would shadow a row silently. */
 function checkUniqueIds(
   rows: { id: string }[],
@@ -651,6 +654,13 @@ export function buildContent(
     report
   );
   checkUniqueIds(recipes, FILES.recipes.tab, report);
+  // `/receitas/minha` is S6's static route (RMP-264); a preset with this id
+  // would be shadowed by it and unreachable.
+  for (const recipe of recipes) {
+    if (recipe.id === RESERVED_RECIPE_ID) {
+      report.error(FILES.recipes.tab, `recipe id "${RESERVED_RECIPE_ID}" is reserved by the app`);
+    }
+  }
 
   const equivalences = readEquivalences(
     parseCsvRecords(sources.equivalences),
