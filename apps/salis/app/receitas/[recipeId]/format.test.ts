@@ -9,6 +9,7 @@ import {
   formatWhole,
   rowNoteKind,
   splitQuantities,
+  splitSeparators,
   stepWaterMl,
 } from "./format";
 
@@ -201,5 +202,42 @@ describe("splitQuantities", () => {
       "Alcalinidade baixa.",
     ]);
     expect(splitQuantities("")).toEqual([""]);
+  });
+});
+
+describe("splitSeparators", () => {
+  // The invariant `app/quantities.tsx` § Num relies on: even indices are digit
+  // runs, odd indices are the single separator it pulls in. IBM Plex Mono gives
+  // `,` and `.` a full digit cell, so an untightened "3,27" reads "3 , 27".
+  it("interleaves digit runs and separators", () => {
+    expect(splitSeparators("3,27")).toEqual(["3", ",", "27"]);
+    expect(splitSeparators("1.000")).toEqual(["1", ".", "000"]);
+  });
+
+  it("marks both separators of a grouped decimal", () => {
+    expect(splitSeparators("1.000,5")).toEqual(["1", ".", "000", ",", "5"]);
+  });
+
+  it("passes a separator-free number through as one run", () => {
+    expect(splitSeparators("999")).toEqual(["999"]);
+    expect(splitSeparators("")).toEqual([""]);
+  });
+
+  // The renderer alternates on index parity, so a leading or trailing separator
+  // must still land on an odd index — hence the empty runs around it rather
+  // than a collapsed array.
+  it("keeps the alternation when a separator is at an edge", () => {
+    expect(splitSeparators(",5")).toEqual(["", ",", "5"]);
+    expect(splitSeparators("60.")).toEqual(["60", ".", ""]);
+  });
+
+  // Width stability is the mono face's doing, not this function's — but this
+  // function must not spend it. Every value of a given shape produces the same
+  // number of runs and the same number of separators, so the rendered advance
+  // is a pure function of the character count: a drop count recomputing live
+  // as the water volume changes cannot jitter.
+  it("gives same-shaped numbers the same segmentation", () => {
+    expect(splitSeparators("9,9").length).toBe(splitSeparators("1,1").length);
+    expect(splitSeparators("999").length).toBe(splitSeparators("111").length);
   });
 });

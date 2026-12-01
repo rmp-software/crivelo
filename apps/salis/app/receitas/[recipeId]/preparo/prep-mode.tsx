@@ -8,9 +8,9 @@ import { computeRecipe, type DoseRow } from "@/engine/dosing";
 import type { BaseWater, Recipe } from "@/engine/types";
 import { content } from "../../../content";
 import { useDeviceStore } from "../../../device-store";
+import { Num, Quantities } from "../../../quantities";
 import { TopBar } from "../../../top-bar";
 import { clampWaterMl, dropsUnit, formatMl, formatWhole } from "../format";
-import { Quantities } from "../quantities";
 import { rowWarningText } from "../warnings";
 
 /**
@@ -282,7 +282,7 @@ function DoseTile({
               done ? "text-success-ink" : missing ? "text-fg-3" : "text-fg",
             )}
           >
-            {row.label_pt}
+            <Quantities text={row.label_pt} />
           </span>
           <span
             className={cn(
@@ -312,7 +312,7 @@ function DoseTile({
                 done ? "text-success-ink" : "text-fg",
               )}
             >
-              {leadsWithMl ? formatMl(row.ml) : formatWhole(row.drops)}
+              <Num>{leadsWithMl ? formatMl(row.ml) : formatWhole(row.drops)}</Num>
             </span>
             <span
               className={cn(
@@ -329,9 +329,10 @@ function DoseTile({
               done ? "text-success-ink" : "text-fg-3",
             )}
           >
-            {leadsWithMl
-              ? `${formatWhole(row.drops)} ${dropsUnit(row.drops)}`
-              : `${formatMl(row.ml)} mL`}
+            <Num>
+              {leadsWithMl ? formatWhole(row.drops) : formatMl(row.ml)}
+            </Num>{" "}
+            {leadsWithMl ? dropsUnit(row.drops) : "mL"}
           </span>
         </span>
       </span>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import { markPrepared, useDeviceStore } from "../../device-store";
+import { Quantities } from "../../quantities";
 import { formatBrDate, formatWhole } from "./prep-content";
 
 /**
@@ -63,7 +64,9 @@ export function PrepStatus({
             mangle the "30.000" that shares the string. If Juliana wants them
             to match, the fix is splitting label_pt into formula + strength at
             import time, not formatting it here. */}
-        <span className="font-mono text-data-md text-fg">{labelPt}</span>
+        <span className="font-mono text-data-md text-fg">
+          <Quantities text={labelPt} />
+        </span>
         <span aria-hidden className="text-fg-4">
           ·
         </span>

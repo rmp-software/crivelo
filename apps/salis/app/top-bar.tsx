@@ -3,35 +3,64 @@ import type { ReactNode } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
 import { Icon } from "./icons";
+import { Quantities } from "./quantities";
+import { SalisMark } from "./salis-mark";
 
 /**
- * The shell moves focus to the screen's `<h1>` on every client navigation (see
- * `AppShell`), so both headings are focusable — and must not paint a ring at the
- * mouse user who caused that navigation. `outline-none` drops the UA ring from
- * the programmatic `:focus`; `:focus-visible` puts it back for the keyboard,
- * which is the one case where a visible ring is information.
+ * The focus treatment for a route-announcement heading — NO visible ring, ever.
  *
- * `outline-solid` is load-bearing, not redundant: in Tailwind v4 `outline-none`
- * sets `--tw-outline-style: none`, and `outline-2` reads its style from that
- * variable — so width and colour alone resolve to `outline-style: none` and
- * NOTHING paints for the keyboard user. Re-asserting the style is what turns
- * the ring back on. Verified in the browser, not read off the class list.
+ * These headings are `tabIndex={-1}`: they exist so `AppShell` (and onboarding's
+ * step change) can move focus to them and have the new screen announced. They
+ * are not in the tab order, so **no keyboard user can ever land on one by
+ * tabbing** — a ring here is never information, only noise.
+ *
+ * It used to keep a `:focus-visible` ring "for the keyboard", and that was the
+ * bug: on a cold load there has been no pointer interaction yet, so the browser
+ * counts a programmatic `focus()` as focus-VISIBLE. `/` redirects to
+ * `/onboarding`, the shell focuses its `<h1>`, and the first thing a new student
+ * ever saw was a blue box around "A água é o primeiro ingrediente".
+ *
+ * `outline-none` alone is correct here precisely BECAUSE no `outline-*` utility
+ * follows it on this element. In Tailwind v4 `outline-none` sets
+ * `--tw-outline-style: none`, which silently neuters a later `outline-2` on the
+ * same element — the trap this file used to document. That custom property is
+ * registered `inherits: false`, so it cannot reach descendants either: every
+ * real focus ring in the app, the shared `@crivelo/ui` primitives' `--ring`
+ * included, is untouched. Verified in the browser, not read off the class list.
+ *
+ * Exported because onboarding's `StepHeading` focuses its heading for the same
+ * reason and must not drift from this.
  */
-const titleFocus =
-  "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
+export const titleFocus = "outline-none";
 
 /**
  * The screen header, in the handoff's two shapes.
  *
- * - **Root tab** (no `backHref`): the 56 px bar, then the large title and its
- *   helper line below it. The bar sticks to the top of the scroll region while
- *   the large title scrolls away under it — the iOS large-title behaviour the
- *   handoff describes, and the reason the bar and the title block are siblings
- *   rather than one box. The bar itself holds only `rightAction`; the brand
- *   lockup lands with the screen that needs it (RMP-253+).
+ * - **Root tab** (no `backHref`): the 56 px bar carries the drop mark and the
+ *   section name, and sticks to the top of the scroll region; the helper line
+ *   sits under it and scrolls away.
  * - **Pushed screen** (`backHref`): the same 56 px bar with a back control and
- *   the title centred and compact. No large title, and the shell hides the tab
- *   bar.
+ *   the title centred and compact. The shell hides the tab bar.
+ *
+ * **Why the root tab has no large title any more.** It used to render the iOS
+ * large-title pair: an empty 56 px bar, then a 26 px `<h1>` below it in the
+ * scroll flow. No screen ever passed a `rightAction`, so the bar was 56 sticky
+ * pixels of nothing, and the only thing naming the screen scrolled away — four
+ * recipes down, a student saw a bare list under a blank white strip.
+ *
+ * The iOS pattern fixes that by collapsing the large title INTO the bar on
+ * scroll, which costs an `IntersectionObserver`, a client boundary on a header
+ * three Server Components render, and a hydration-safe initial state. Putting
+ * the one title in the bar outright costs none of that: wayfinding is then
+ * unconditional — correct before hydration, with JS off, and at any scroll
+ * offset — there is exactly one copy of the name in the DOM, and it fits in
+ * pixels that were already reserved. The large title's block is reclaimed, not
+ * added to.
+ *
+ * The mark is what the title gives up: with `Salis` in the bar's left slot as a
+ * glyph, each tab's heading is free to say where you are (S1 is `Receitas`,
+ * not `Salis`). It is also the brand's only appearance inside the app — until
+ * now the drop lived exclusively in the installed icon.
  *
  * Back is a `Link` to a fixed destination, not `router.back()`. A student
  * reaches a pushed screen from a shared link or a cold standalone launch just
@@ -48,16 +77,16 @@ export function TopBar({
 }: {
   title: string;
   /**
-   * The helper line under the title — body text under the large title, mono
-   * under the compact one (the handoff's `TopBar.d.ts`: "Compact bar renders it
-   * in mono (e.g. 'para 1 L')"). Both shapes render it.
+   * The helper line under the title — body text under the root tab's bar, mono
+   * inside the compact one (the handoff's `TopBar.d.ts`: "Compact bar renders
+   * it in mono (e.g. 'para 1 L')"). Both shapes render it.
    */
   subtitle?: string;
   /** Set on a pushed screen: where the back control goes — see above. */
   backHref?: string;
   /**
-   * Trailing control on the 56 px bar — `Salis ⚙` on a root tab, `⋯` on a
-   * pushed screen (see the wireframes in `docs/01-v1-plan.md` § Screens).
+   * Trailing control on the 56 px bar — `⚙` on a root tab, `⋯` on a pushed
+   * screen (see the wireframes in `docs/01-v1-plan.md` § Screens).
    *
    * CENTRING HOLDS ONLY UP TO 44 px. The slot's 44 px is a floor, not a cap,
    * and the back control opposite it is a fixed 44 px — so an action WIDER
@@ -99,7 +128,7 @@ export function TopBar({
           </h1>
           {subtitle && (
             <p className="max-w-full truncate font-mono text-data-xs text-fg-3">
-              {subtitle}
+              <Quantities text={subtitle} />
             </p>
           )}
         </div>
@@ -115,18 +144,27 @@ export function TopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-10 flex h-topbar items-center justify-end gap-1 bg-bg px-2">
-        {rightAction}
-      </header>
-      <div className="px-gutter pb-3">
+      {/* px-gutter, not the pushed bar's px-2: there is no 44 px icon button on
+          this side to absorb the difference, so the mark lines up with the
+          screen gutter every card below it uses. */}
+      <header className="sticky top-0 z-10 flex h-topbar items-center gap-2.5 bg-bg px-gutter">
+        <SalisMark px={26} className="text-mark-ink" />
         <h1
           tabIndex={-1}
-          className={cn("text-h1 font-semibold text-fg", titleFocus)}
+          className={cn(
+            "min-w-0 flex-1 truncate text-h2 font-semibold text-fg",
+            titleFocus,
+          )}
         >
           {title}
         </h1>
-        {subtitle && <p className="mt-1 text-body-sm text-fg-2">{subtitle}</p>}
-      </div>
+        {rightAction}
+      </header>
+      {subtitle && (
+        <p className="px-gutter pb-3 text-body-sm text-fg-2">
+          <Quantities text={subtitle} />
+        </p>
+      )}
     </>
   );
 }

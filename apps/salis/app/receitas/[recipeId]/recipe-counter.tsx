@@ -18,6 +18,7 @@ import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
 import { content } from "../../content";
 import { setWaterMl, useDeviceStore } from "../../device-store";
+import { Num, Quantities } from "../../quantities";
 import { TopBar } from "../../top-bar";
 import {
   WATER_MAX_ML,
@@ -31,7 +32,6 @@ import {
   rowNoteKind,
   stepWaterMl,
 } from "./format";
-import { Quantities } from "./quantities";
 import { recipeWarningTexts, rowWarningText } from "./warnings";
 
 /**
@@ -108,8 +108,11 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
   // Defaulting to "present" kept the banners off the first frame but told a
   // student who owns nothing that they own all three — the vial solid, the
   // label at full ink. Neutral says nothing instead, and says it in the same
-  // box: the card keeps its 1 px border, the dashed rule is an outline, and the
-  // note band is reserved in every state, so nothing here moves on hydration.
+  // box: the card keeps its 1 px border and the dashed rule is an outline, so
+  // the card's own geometry does not move. A row that turns out to be MISSING
+  // does gain its note band when the real ownership arrives — a deliberate
+  // trade against 46 px of permanent void on every other row, argued in full
+  // at § RowNote.
   // The drop counts are NOT gated this way: they are the reason the screen
   // exists, and the default volume they are computed at is the one the course
   // teaches with.
@@ -240,7 +243,7 @@ function WaterStepper({ waterMl }: { waterMl: number }) {
           className="flex flex-1 items-baseline justify-center gap-1.5"
         >
           <span className="font-mono text-data-xl font-medium text-fg">
-            {formatWhole(waterMl)}
+            <Num>{formatWhole(waterMl)}</Num>
           </span>
           <span className="font-mono text-data-md text-fg-2">mL</span>
         </p>
@@ -281,7 +284,11 @@ function WaterStepper({ waterMl }: { waterMl: number }) {
             // off the ends of a group by default.
             className="h-tap-min rounded-full first:rounded-l-full last:rounded-r-full border border-border-strong font-mono text-data-sm text-fg-2 data-[state=on]:border-mineral data-[state=on]:bg-mineral-soft data-[state=on]:text-mineral-soft-ink"
           >
-            {formatWhole(preset)} mL
+            {/* One span, so the chip's `inline-flex gap-2` does not insert
+                8 px between the number and its unit. */}
+            <span>
+              <Num>{formatWhole(preset)}</Num> mL
+            </span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
@@ -381,7 +388,7 @@ function DoseRowCard({
               missing ? "text-fg-3" : "text-fg",
             )}
           >
-            {row.label_pt}
+            <Quantities text={row.label_pt} />
           </span>
           <span className="truncate text-body-sm text-fg-3">
             {MINERAL_NAME_BY_ID.get(row.mineral_id)}
@@ -390,16 +397,17 @@ function DoseRowCard({
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <p className="flex items-baseline gap-1">
             <span className="font-mono text-data-lg font-medium text-fg">
-              {leadsWithMl ? formatMl(row.ml) : formatWhole(row.drops)}
+              <Num>{leadsWithMl ? formatMl(row.ml) : formatWhole(row.drops)}</Num>
             </span>
             <span className="font-mono text-data-xs text-fg-3">
               {leadsWithMl ? "mL" : dropsUnit(row.drops)}
             </span>
           </p>
           <p className="font-mono text-data-xs text-fg-3">
-            {leadsWithMl
-              ? `${formatWhole(row.drops)} ${dropsUnit(row.drops)}`
-              : `${formatMl(row.ml)} mL`}
+            <Num>
+              {leadsWithMl ? formatWhole(row.drops) : formatMl(row.ml)}
+            </Num>{" "}
+            {leadsWithMl ? dropsUnit(row.drops) : "mL"}
           </p>
         </div>
       </div>
@@ -415,45 +423,46 @@ function DoseRowCard({
 }
 
 /**
- * The row's note band — and the space it takes, held open on every row.
+ * The row's note band: ONE band per dose row, ONE line tall, rendered only when
+ * there is something to say.
  *
- * ONE band per dose row, ONE line tall, present in every state: the prompt to
- * prepare a missing concentrate, the shelf-life ⚠, the engine's row-scoped
- * warnings, or the quiet prep date. Everything a dose row has to say under its
- * numbers says it here, and the band is the same height saying any of it or
- * nothing at all.
+ * The prompt to prepare a missing concentrate, the shelf-life ⚠, the engine's
+ * row-scoped warnings, or the quiet prep date. Everything a dose row has to say
+ * under its numbers says it here.
  *
- * **Why it is reserved at all.** Every input to this band comes from the device
- * store, which holds the server defaults for the whole hydration render (see
- * `haveConcentrate`): ownership, the prep date, and — through `drops_per_ml` and
- * `water_ml` — `row.high_drop_count`. A band rendered on that news grew every
- * dose row by its own height mid-launch, on the one screen a student reads with
- * wet hands, mid-count. Same failure as S1's shelf badge
- * (`app/receitas/recipe-list.tsx` § ShelfStatusPlaceholder) and as the status
- * slot S5 holds open (`app/concentrados/inventory.tsx` § Row).
- *
- * **Why ONE band and not one per note.** A boolean that can flip either way
- * across hydration needs its space reserved whether it ends up true or false —
- * there is no third option. Reserving a strip per note would have put two
- * permanently-empty strips (88 px) under every row a student owns and can
- * measure, which is the common row on the most-used screen. One slot the notes
- * share costs the 44 px that was already being held for the prepare banner, and
- * costs it only once. `rowNoteKind` (`./format.ts`) decides which note gets it
- * and documents the order; the price is that a missing row does not also print
- * the high-drop hint, whose numbers its hero and sub-line are already showing.
+ * **Why ONE band and not one per note.** A row with two things to say would
+ * otherwise stack two strips under its numbers and push the next row's hero
+ * count off a 390 px frame. `rowNoteKind` (`./format.ts`) decides which note
+ * gets the band and documents the order; the price is that a missing row does
+ * not also print the high-drop hint, whose numbers its hero and sub-line are
+ * already showing.
  *
  * **Why ONE line, strictly.** `min-h-tap-min` is a floor, so the band is 44 px
  * only while its text does not wrap — and two of these notes interpolate
- * store-derived numbers, so a wrap could differ between the two renders even
- * with the space reserved. `truncate` is what makes the line count a constant
- * instead of a function of the copy, the width and the device's calibration.
- * The copy is sized to fit a 390 px frame with room to spare; truncation is the
- * guarantee, not the plan.
+ * store-derived numbers, so a wrap would vary with the water volume and the
+ * device's calibration. `truncate` is what makes the line count a constant
+ * instead of a function of the copy, the width and the dropper. The copy is
+ * sized to fit a 390 px frame with room to spare; truncation is the guarantee,
+ * not the plan.
  *
- * `invisible` (visibility: hidden) for the empty case, not `opacity-0`: it takes
- * the fill with it, drops the box out of the tab order, and keeps it out of the
- * accessibility tree — a student with nothing to be told is told nothing, by eye
- * or by screen reader.
+ * **It used to be RESERVED on every row, and that was the wrong trade.** An
+ * `invisible` copy of the band stood in for the empty case, so a card was 124 px
+ * whether or not it had a note. Every input here comes from the device store,
+ * which still holds the server defaults through the hydration render (see
+ * `haveConcentrate`), so the reservation bought one thing: a missing row did not
+ * grow by 44 px when the real ownership arrived. What it cost was 46 px of
+ * nothing under EVERY row that has nothing to say — the common row, on the
+ * screen a student spends the most time on, 37 % of each card. Three such rows
+ * are 138 px of void on an 844 px phone, and that void is most of why the app
+ * reads as empty.
+ *
+ * So the shift is now accepted, deliberately and with eyes open: it lasts one
+ * commit, it only moves rows the student does not own yet (an all-owned shelf —
+ * the steady state the app is trying to reach — does not move at all), and it
+ * happens while the page is still arriving rather than mid-count. Permanent
+ * emptiness to avoid a transient reflow is not a trade worth making. If it ever
+ * needs to be bought back, buy it with content (fold the prep date into the
+ * numbers row), not with an invisible box.
  */
 function RowNote({
   row,
@@ -483,8 +492,8 @@ function RowNote({
     hasPrepDate: life !== null,
   });
 
-  // One class string for every state, so the held box cannot drift from the
-  // thing it is holding space for.
+  // One class string for every state, so the notes cannot drift from each
+  // other — whichever one lands, the band is the same box.
   const shape =
     "flex min-h-tap-min items-center gap-2 px-4 py-2.5 text-body-sm";
 
@@ -570,13 +579,8 @@ function RowNote({
   }
 
   // Nothing to say: an owned bottle with no prep date, and every row on the
-  // hydration render. The box stays, exactly as tall as it would be with the
-  // longest note in it — one line.
-  return (
-    <div aria-hidden className={cn(shape, "invisible")}>
-      <span className="truncate">Preparar concentrado</span>
-    </div>
-  );
+  // hydration render. The card ends at its numbers.
+  return null;
 }
 
 /**
@@ -605,7 +609,7 @@ function Summary({
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-3">
         <p className="font-mono text-data-md text-fg">
-          GH {formatWhole(gh)} · KH {formatWhole(kh)}
+          GH <Num>{formatWhole(gh)}</Num> · KH <Num>{formatWhole(kh)}</Num>
         </p>
         <Sheet>
           <SheetTrigger className="-mr-2 flex min-h-tap-min cursor-pointer items-center gap-1 px-2 text-body-sm font-semibold text-link">
@@ -635,7 +639,7 @@ function Summary({
                     <IonLabel ion={ion} />
                   </dt>
                   <dd className="font-mono text-data-md text-fg">
-                    {formatMgPerL(ions[ion] ?? 0)}{" "}
+                    <Num>{formatMgPerL(ions[ion] ?? 0)}</Num>{" "}
                     <span className="text-data-xs text-fg-3">mg/L</span>
                   </dd>
                 </div>
@@ -644,7 +648,7 @@ function Summary({
             <p className="px-4 pt-3 text-body-sm text-fg-2">
               TDS estimado em{" "}
               <span className="font-mono text-data-sm text-fg">
-                {formatWhole(tds)} mg/L
+                <Num>{formatWhole(tds)}</Num> mg/L
               </span>
               . É uma estimativa da soma dos íons. Não compare com um medidor.
             </p>

@@ -9,6 +9,8 @@ import { cn } from "@crivelo/ui/lib/utils";
 import type { Concentrate } from "@/engine/types";
 import { content } from "../content";
 import { updateDeviceState, useDeviceStore } from "../device-store";
+import { Quantities } from "../quantities";
+import { titleFocus } from "../top-bar";
 import { findUnlockingConcentrate } from "./unlocking-concentrate";
 
 /**
@@ -52,16 +54,6 @@ const MIN_DROPS_PER_ML = 10;
 const MAX_DROPS_PER_ML = 40;
 
 const STEP_COUNT = 3;
-
-/**
- * Same focus treatment as `TopBar`'s headings, and for the same reason: the
- * heading is focused programmatically on every step change, so the UA ring must
- * not fire at the mouse user who caused it while the keyboard user keeps a
- * visible one. See the comment on `titleFocus` in `app/top-bar.tsx` for why
- * `outline-solid` is load-bearing next to `outline-none`.
- */
-const titleFocus =
-  "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -276,7 +268,14 @@ export default function OnboardingPage() {
   );
 }
 
-/** Shared heading for every step: focusable, so the step change is announced. */
+/**
+ * Shared heading for every step: focusable, so the step change is announced.
+ *
+ * `titleFocus` is imported from `app/top-bar.tsx` rather than restated — this
+ * heading and the route headings are the same kind of thing (a `tabIndex={-1}`
+ * announcement target), and the local copy is how this screen ended up painting
+ * a focus ring around the first sentence a new student ever reads.
+ */
 function StepHeading({
   headingRef,
   step,
@@ -397,7 +396,7 @@ function Inventory({
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-mono text-data-sm font-medium">
-                  {concentrate.label_pt}
+                  <Quantities text={concentrate.label_pt} />
                 </span>
                 {mineral && (
                   <span className="text-caption font-normal text-fg-3">

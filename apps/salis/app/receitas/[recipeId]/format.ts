@@ -93,11 +93,11 @@ export function formatMgPerL(mgPerL: number): string {
 /**
  * Which ONE note a dose row shows under its numbers.
  *
- * A dose row's note band is held open on every row, at one line, in every state
- * — see `recipe-counter.tsx` § RowNote for why reserving it is forced. The
- * reservation only holds if the band's line count never depends on device state,
- * so the row shows exactly one note and this function is where that "exactly
- * one" lives: a boolean picked here cannot become a second band on screen.
+ * A dose row's note band is one line tall and there is at most one of it — see
+ * `recipe-counter.tsx` § RowNote. This function is where that "at most one"
+ * lives: a boolean picked here cannot become a second band on screen, so a row
+ * with several things to say can never stack strips under its numbers and push
+ * the next row's hero count off a 390 px frame.
  *
  * The order is the student's order, not the engine's:
  *  - `missing` first — it is the only interactive note and the only one that
@@ -162,4 +162,26 @@ const QUANTITY = /((?<!\p{L})\d+(?:[.,]\d+)*)/u;
 
 export function splitQuantities(text: string): string[] {
   return text.split(QUANTITY);
+}
+
+/**
+ * Split a formatted number into alternating digit-run / separator segments.
+ *
+ * Same interleaving contract as {@link splitQuantities}: even indices are digit
+ * runs, odd indices are the single `.` or `,` between them, so `app/quantities.tsx`
+ * can tighten exactly the odd ones. `"1.000,5"` → `["1", ".", "000", ",", "5"]`.
+ *
+ * Why it exists: IBM Plex Mono gives a separator the same advance as a digit, so
+ * an untreated `3,27` renders as `3 , 27`. See `app/quantities.tsx` § Num for
+ * the measurement and the correction.
+ *
+ * A single `[.,]` and not `[.,]+`: a formatter never emits two in a row, and
+ * collapsing a run would hide a malformed string instead of printing it. A
+ * string with no separator comes back as one element, which the renderer passes
+ * through untouched.
+ */
+const SEPARATOR = /([.,])/;
+
+export function splitSeparators(value: string): string[] {
+  return value.split(SEPARATOR);
 }

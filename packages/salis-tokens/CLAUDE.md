@@ -64,9 +64,30 @@ When translating a handoff value, map the name as well as the colour.
 
 Quantities are the largest thing on a screen. The mono "data" scale
 (`text-data-hero` 56px → `text-data-xs` 12px) is for every number; the sans scale
-is for words. `--font-mono-features` (`tnum`, `zero`) is not optional — drop
-counts must not shift width as they recompute, and `0`/`O` must be unmistakable
-on a wet-handed counter screen.
+is for words.
+
+**`--font-mono-features` is `tnum`, `zero` — and only `zero` earns its place.**
+`zero` is real: the slashed zero makes `0`/`O` unmistakable on a wet-handed
+counter screen. `tnum` is a **no-op here, not a necessity**. This file used to
+claim it was what stopped drop counts shifting width as they recompute, and used
+that to excuse the visible gaps around a decimal comma. Both halves were wrong:
+
+- Measured in the browser at 28 px, every IBM Plex Mono glyph — `0`–`9`, `,` and
+  `.` alike — advances the same 16,86 px, and toggling `font-feature-settings`
+  between `normal` and `'tnum' 1, 'zero' 1` changes a quantity's rendered width
+  by **exactly 0 px**. **The MONO FACE is what buys width stability**; `tnum`
+  selects tabular figures on a face whose figures are already tabular, and every
+  fallback in `--font-mono` (`ui-monospace`, `SFMono-Regular`, Menlo) is
+  monospaced too, so there is no stack position where it does anything.
+- The gaps were never `tnum`'s doing. A monospaced face gives the comma a full
+  digit cell and its ink fills about a sixth of it, so `3,27` renders `3 , 27`.
+  The fix is typographic, not featural: `app/quantities.tsx` § `Num` pulls
+  0,15em out of each side of the separator. Width stays a pure function of the
+  character count — verified live across twelve volume steps, 0 px of jitter.
+
+`tnum` is kept because removing it changes nothing and it is the correct
+declaration of intent should a quantity ever render in a proportional fallback.
+Do not cite it as a constraint, and never trade legibility for it again.
 
 Tailwind's numeric scale (`text-sm`/`text-base`/…) is deliberately left intact:
 the shared `@crivelo/ui` primitives are authored against it. The Salis named

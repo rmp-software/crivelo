@@ -151,12 +151,15 @@
   --font-body: 'Source Sans 3', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: 'Source Sans 3', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  /* Tabular figures + slashed zero ride the `font-mono` UTILITY itself, via v4's
-   * `--font-*--font-feature-settings` sub-property. This is deliberate: every
-   * quantity in Salis is mono, and these two features are correctness, not
-   * polish — `tnum` stops drop counts from shifting width as they recompute, and
-   * `zero` makes 0/O unmistakable on a wet-handed counter screen. Hanging them
-   * off the utility means no one has to remember a companion class. */
+  /* Slashed zero + tabular figures ride the `font-mono` UTILITY itself, via
+   * v4's `--font-*--font-feature-settings` sub-property, so no one has to
+   * remember a companion class.
+   *
+   * `zero` is the one that does work: 0/O must be unmistakable on a wet-handed
+   * counter screen. `tnum` is a NO-OP on a monospaced face — measured, it moves
+   * a quantity's width by 0 px, because the face already gives every glyph the
+   * same advance. Width stability is the FACE's doing; do not cite `tnum` as
+   * the reason for anything. See packages/salis-tokens/CLAUDE.md § Type. */
   --font-mono--font-feature-settings: 'tnum' 1, 'zero' 1;
 
   /* ---------- Type: sans scale ----------
