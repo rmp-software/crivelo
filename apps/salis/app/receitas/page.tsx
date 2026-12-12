@@ -22,7 +22,7 @@ import { RecipeList } from "./recipe-list";
 export default function ReceitasPage() {
   return (
     <>
-      <TopBar title="Receitas" subtitle="Escolha uma receita." />
+      <TopBar title="Receitas" />
       <RecipeList />
     </>
   );
