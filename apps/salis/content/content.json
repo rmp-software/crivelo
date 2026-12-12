@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-01",
-  "generated_at": "2026-12-01T16:04:05.309Z",
+  "version": "2026-12-12",
+  "generated_at": "2026-12-12T23:54:41.516Z",
   "minerals": [
     {
       "id": "mgso4-7h2o",
@@ -461,5 +461,6 @@
       "title_pt": "Onde comprar no Brasil",
       "body_md": "Procure sais **grau alimentício** ou **P.A.** (para análise). Evite sal de banho perfumado.\n\n- Sulfato de magnésio: farmácia, como sal amargo ou sal de Epsom.\n- Bicarbonato de sódio: supermercado.\n- Bicarbonato de potássio e cloreto de cálcio: lojas de insumos para cervejaria.\n\nÁgua destilada: farmácia ou autopeças. Confira que não tem aditivo."
     }
-  ]
+  ],
+  "contacts": {}
 }
