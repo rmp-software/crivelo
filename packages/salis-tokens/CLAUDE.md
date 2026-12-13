@@ -7,7 +7,7 @@ rather than overriding its accent, because the brand differs at Tier 1, not Tier
 | --- | --- | --- |
 | Neutrals | warm (espresso / crema) | cool slate with a teal cast |
 | Brand | espresso ink, per-app accent | deep teal `--teal-700` (brand *and* commit colour) |
-| Dark theme | none | full `[data-theme="dark"]` semantic swap |
+| Dark theme | none | full semantic swap on `:root[data-theme="dark"]` — the resolved Claro / Escuro / Sistema choice from `@crivelo/ui/theme` (also drives Tailwind `dark:`) |
 | Type | Bricolage / Instrument Serif / Geist / Geist Mono | Source Sans 3 + IBM Plex Mono |
 | Radii | 6 / 10 / 18 / 28 | 4 / 6 / 10 / 14 / 20 / 24 ("modest, precise") |
 
@@ -42,12 +42,32 @@ var(--bg-2)`, `--accent: var(--bg-3)`), and the bridge imports LAST — so
 declaring the brand hues there would be silently overwritten and every
 blue/honey surface would render grey.
 
-Salis's brand hues therefore live under collision-free names:
+Salis's hues therefore live under collision-free names:
 
-- mineral blue (links, toggles, selected presets, secondary buttons) → `--mineral`, `--mineral-hover`, `--mineral-press`, `--mineral-soft`, `--mineral-soft-ink`, `--link`
+- the interactive role (links, checkboxes, toggles, selected states, focus) → `--mineral`, `--mineral-hover`, `--mineral-press`, `--mineral-soft`, `--mineral-soft-ink`, `--link`, `--focus-ring`
+- blue as data (the bright end of the sensory plane, informational badges) → `--bright`, `--bright-soft`, `--bright-ink` (+ the plane's `--axis-bright`)
 - honey (the sweet end of the sensory plane, accent badges) → `--sweet`, `--sweet-soft`, `--sweet-ink`
 
 When translating a handoff value, map the name as well as the colour.
+
+## Hard rule: interactive is teal, blue is data
+
+Owner decision after the first live test with Juliana: **everything a user can
+act on renders the brand teal**, light and dark. The handoff drew interactive
+elements in mineral blue; that is superseded.
+
+- `--mineral*` and `--link` are the **interactive role** and alias `--brand*`
+  (`--mineral: var(--brand)`, …), so the dark theme's inverted brand flows
+  through with no second declaration. `--focus-ring` is one teal step lighter
+  (`--teal-500` light, `--teal-300` dark) so a ring around a teal button reads.
+  The `mineral` name is historical — it is not blue any more.
+- **Blue is a data colour only**: `--bright*` (honey's counterpart — the
+  *Brilhante* label on the sensory plane, the "base atualizada" badge) and
+  `--axis-bright`. Never put `bright` on something tappable, and never put
+  `mineral` on something that only informs: a teal badge reads as a control.
+- Retarget the token, not the component. A new interactive surface uses
+  `mineral` / `link` / `brand` utilities; a raw `blue-*` utility in a component
+  is a defect.
 
 ## Colour rules that carry meaning
 

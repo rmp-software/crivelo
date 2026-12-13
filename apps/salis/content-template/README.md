@@ -38,7 +38,8 @@ what every spreadsheet does automatically. `steps_pt` and `body_md` rely on this
 | `equivalences.csv` | `Substituições` | which salt may stand in for which |
 | `base_waters.csv` | `Águas de partida` | bottled-water profiles from the label |
 | `guards.csv` | `Limites` | the warning thresholds |
-| `lessons.csv` | `Aprender` | the lessons, as markdown |
+| `lessons.csv` | `Aprender` | the FAQ entries, as markdown |
+| `contacts.csv` | `Contatos` | Instagram, YouTube and email — all optional |
 
 ## Rules the importer enforces
 
@@ -148,4 +149,16 @@ A flat `key;value` sheet. All six keys are required:
 ### `lessons.csv` → `Aprender`
 
 `id`, `order` (int), `title_pt`, `body_md` (markdown; quote the cell so the line
-breaks survive).
+breaks survive). Each row is one FAQ item on the Aprender screen: `title_pt` is
+the question, `body_md` the answer.
+
+### `contacts.csv` → `Contatos`
+
+A flat `key;value` sheet. Leave a value blank to hide that link; the block on
+Aprender appears once any value is filled.
+
+| Key | Example | Rule |
+| --- | --- | --- |
+| `instagram_url` | `https://www.instagram.com/…` | full `https://` URL on `instagram.com` (or `www.`) |
+| `youtube_url` | `https://www.youtube.com/@…` | full `https://` URL on `youtube.com` (`www.`/`m.`) or `youtu.be` |
+| `email` | `nome@dominio.com.br` | an email address |

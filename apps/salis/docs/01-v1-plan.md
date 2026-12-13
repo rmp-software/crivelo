@@ -59,7 +59,7 @@ A new user with no concentrates is sent to prepare the one that unlocks the most
 
 What each step feels like from the counter:
 
-1. **Primeira abertura** (sofa, 90 s): three screens — the thesis, "quais concentrados você já tem?" as a tap grid, "quantas gotas por mL?" with 20 as default and a 10-second calibration tip. If the grid comes back empty, the last screen is "Comece pelo Mg" with a button straight to its prep recipe.
+1. **Primeira abertura** (sofa, under a minute): two screens — the thesis with the three-step loop, then "quais concentrados você já tem?" as a tap grid — and then the recipe list. *(Superseded after the Dec 2026 live test: the calibration screen and the empty-grid "Comece pelo Mg" screen are gone; the course standardises 20 gotas/mL.)*
 2. **Receitas** (sofa or counter): presets by sensory name, each with its plane thumbnail, an *espresso ok* badge where Juliana marked it, and a count of how many concentrates the user still lacks ("falta 1").
 3. **Receita** (counter): water amount up top (last used remembered), the drop list as the hero, one summary line in GH/KH, mixing order fixed at the bottom. Base water defaults to destilada/RO; a chip switches to one of Juliana's bottled profiles and the drops recompute.
 4. **Linha apagada** (counter): the row shows the drops anyway, then one of two offers. If an equivalent in the user's inventory exists: "Use NaHCO₃: 20 gotas" and a one-line note on what changes in the cup. Otherwise: "Preparar concentrado".
@@ -260,7 +260,7 @@ Tapping *Usar NaHCO₃* swaps the row in place, recomputes (still 20 gotas here,
 └──────────────────────────────────────┘
 ```
 
-**Aprender (tab)** is static content from Juliana rendered as short lessons: why water comes first, how to prepare concentrates safely, how to read the plane (with all presets plotted), where to buy salts in Brazil, FAQ. No wireframe needed; it is a list of articles.
+**Aprender (tab)** is static content from Juliana rendered as short lessons: why water comes first, how to prepare concentrates safely, how to read the plane (with all presets plotted), where to buy salts in Brazil, FAQ. No wireframe needed; it is one page of FAQ accordion items (updated after the first test with Juliana), with her contact links when she provides them.
 
 ## What Juliana supplies
 
@@ -292,7 +292,7 @@ Worked example: 49,2 g KHCO₃ in 1.000 mL, HCO₃ fraction 0,61, so 30 mg HCO�
 
 | Rule | Behaviour |
 | --- | --- |
-| Drop volume | Default 0,05 mL (20 gotas/mL), set in onboarding, editable in Ajustes; a change recomputes everything and says so once. |
+| Drop volume | Fixed at 0,05 mL (20 gotas/mL) in v1 — the course standardises it. No onboarding step, no setting. |
 | Display units | GH and KH as CaCO₃ on cards and the summary line (Ca × 2,5 + Mg × 4,1; HCO₃ × 0,82). Ions in mg/L behind *ver íons*. TDS shown as "estimativa" and never compared to a meter. |
 | Rounding | Nearest whole drop. Under 3 gotas the row shows mL first ("0,1 mL na seringa"). Over 60 gotas the row shows mL first and the concentrate screen suggests a stronger stock. |
 | Base water | Delta = target − base, clamped at 0. If any clamp fires, the row says "já presente na água de partida" and the GH/KH line reflects the real total. |
@@ -308,7 +308,7 @@ Worked example: 49,2 g KHCO₃ in 1.000 mL, HCO₃ fraction 0,61, so 30 mg HCO�
 - No inventory: every row dimmed, one banner "Comece pelo Mg" linking to its prep recipe. The recipe still shows its drops.
 - Empty *Minhas receitas*: a single card that opens S6 with "Mais doce" as base.
 - Preset updated by Juliana after a user copied it: the copy keeps its drops and gets a "base atualizada" chip.
-- Substitution applied: the recipe title carries "com substituição" and S3 labels the tile "(substituto)".
+- Substitution applied: the recipe's top-bar subtitle carries "com substituição" (not the title itself, which truncates at 390 px and would cut exactly the marker) and S3 labels the tile "(substituto)".
 
 ## Scope
 
@@ -371,7 +371,7 @@ What each phase produces:
 The first two questions block phase 1; the rest can be answered while it runs.
 
 - [ ] **Concentrate convention.** Is "30.000 ppm" the ion or the salt? Same bottle, 1,6× different drop counts.
-- [ ] **Dropper.** Does the course ship or name a conta-gotas? If yes, fix gotas/mL and drop the calibration screen.
+- [x] **Dropper.** Answered: the course standardises 20 gotas/mL for v1; the calibration screen is dropped.
 - [ ] **Presets for launch.** Names, one-line promises, target ions, brew methods, which are espresso-safe.
 - [ ] **Substitution rules.** The list she teaches, with her note for each.
 - [ ] **Bottled water.** Which 2–3 brands her students actually buy, with label values.

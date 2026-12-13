@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countMissing } from "../missing";
+import { countMissing, missingLabel } from "../missing";
 
 describe("countMissing", () => {
   it("counts the concentrates a recipe needs and the shelf lacks", () => {
@@ -17,5 +17,12 @@ describe("countMissing", () => {
     // Also guards the Set being built from the wrong argument: swap the two
     // and this returns 0.
     expect(countMissing(["mg-30k", "ca-30k"], [])).toBe(2);
+  });
+});
+
+describe("missingLabel", () => {
+  it("agrees verb and noun with the count", () => {
+    expect(missingLabel(1)).toBe("falta 1 concentrado");
+    expect(missingLabel(3)).toBe("faltam 3 concentrados");
   });
 });

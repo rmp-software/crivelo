@@ -28,6 +28,11 @@
  * The Salis named sizes are added ALONGSIDE it.
  */
 
+/* `dark:` (used by the shared primitives) keys on the same attribute as the
+ * foundation's dark block, not v4's default prefers-color-scheme media query —
+ * otherwise an explicit Escuro on a light OS would leave them in light mode. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   /* ---------- Colors: raw scales ---------- */
   --color-teal-50: var(--teal-50);
@@ -114,6 +119,10 @@
   --color-mineral-soft-ink: var(--mineral-soft-ink);
   --color-link: var(--link);
   --color-focus-ring: var(--focus-ring);
+
+  --color-bright: var(--bright);
+  --color-bright-soft: var(--bright-soft);
+  --color-bright-ink: var(--bright-ink);
 
   --color-sweet: var(--sweet);
   --color-sweet-soft: var(--sweet-soft);

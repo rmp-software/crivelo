@@ -8,7 +8,8 @@ import { fontVariables } from "@crivelo/tokens/fonts";
 import { pwaMetadata, pwaViewport } from "@crivelo/pwa";
 import { SerwistProvider } from "@crivelo/pwa/serwist-provider";
 import { Toaster } from "@crivelo/ui/sonner";
-import { Shell, NO_FOUC_SCRIPT } from "../../components/shell";
+import { ThemeProvider, ThemeScript } from "@crivelo/ui/theme";
+import { Shell } from "../../components/shell";
 import { OfflineIndicator } from "../../components/offline-indicator";
 import { routing } from "../../i18n/routing";
 import { criveloPwa } from "../pwa.config";
@@ -18,6 +19,11 @@ import "../globals.css";
 // renders the document shell (<html lang>/<body>) + foundation fonts and wires
 // next-intl (RMP-193) — the per-locale message provider + the no-FOUC theme
 // script + the Crivelo Shell. Prerender both locales statically.
+
+// Shared by <ThemeScript> and <ThemeProvider>; renaming it resets every
+// visitor's saved theme.
+const THEME_STORAGE_KEY = "coa-theme";
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }
@@ -66,7 +72,7 @@ export default async function LocaleLayout({
     <html lang={locale} suppressHydrationWarning>
       <head>
         {/* No-FOUC: set the theme before first paint to avoid a flash. */}
-        <script dangerouslySetInnerHTML={{ __html: NO_FOUC_SCRIPT }} />
+        <ThemeScript storageKey={THEME_STORAGE_KEY} />
       </head>
       <body className={fontVariables}>
         {/* SerwistProvider registers the service worker (/serwist/sw.js) on the
@@ -74,7 +80,9 @@ export default async function LocaleLayout({
             but renders no DOM of its own. */}
         <SerwistProvider swUrl="/serwist/sw.js">
           <NextIntlClientProvider locale={locale} messages={messages}>
-            <Shell>{children}</Shell>
+            <ThemeProvider storageKey={THEME_STORAGE_KEY}>
+              <Shell>{children}</Shell>
+            </ThemeProvider>
             {/* Subtle, informational offline badge — the app is fully functional
                 offline, so this only signals the network state. */}
             <OfflineIndicator />

@@ -2,6 +2,9 @@
   "name": "@crivelo/ui",
   "version": "0.0.0",
   "private": true,
+  "scripts": {
+    "test": "vitest run"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./lib/utils": "./src/lib/utils.ts",
@@ -19,7 +22,9 @@
     "./dialog": "./src/ui/dialog.tsx",
     "./sheet": "./src/ui/sheet.tsx",
     "./alert-dialog": "./src/ui/alert-dialog.tsx",
+    "./accordion": "./src/ui/accordion.tsx",
     "./sonner": "./src/ui/sonner.tsx",
+    "./theme": "./src/theme/index.ts",
     "./styles/shadcn-theme.css": "./src/styles/shadcn-theme.css"
   },
   "dependencies": {
@@ -40,6 +45,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "vitest": "^3.2.4"
   }
 }

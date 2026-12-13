@@ -3,6 +3,7 @@ import { content } from "../content";
 import {
   DEFAULT_WATER_ML,
   type DeviceState,
+  baseWaterOf,
   completeOnboarding,
   defaultDeviceState,
   getServerSnapshot,
@@ -10,9 +11,13 @@ import {
   markPrepared,
   readDeviceState,
   resetSnapshotForTests,
+  saveCustomRecipe,
+  DEVICE_SCHEMA,
+  migrate,
   sanitizeDeviceState,
-  setCalibration,
+  setBaseWater,
   setPreparedOn,
+  setSubstitution,
   setWaterMl,
   subscribe,
   toggleOwned,
@@ -131,6 +136,10 @@ describe("defaults", () => {
       drops_per_ml: content.guards.default_drops_per_ml,
       water_ml: DEFAULT_WATER_ML,
       onboarding_done: false,
+      substitutions: {},
+      base_water_id: "destilada",
+      custom_recipes: [],
+      schema: DEVICE_SCHEMA,
     });
   });
 
@@ -148,7 +157,6 @@ describe("persistence", () => {
       ...defaultDeviceState(),
       owned_concentrate_ids: [FIRST, SECOND],
       prepared_on: { [FIRST]: "2026-11-01" },
-      drops_per_ml: 22,
       water_ml: 500,
       onboarding_done: true,
     };
@@ -230,7 +238,6 @@ describe("no exported path can persist an unsanitised state", () => {
 
     const writes: Array<[string, () => unknown]> = [
       ["updateDeviceState", () => updateDeviceState(poison)],
-      ["setCalibration", () => setCalibration(0)],
       ["setWaterMl", () => setWaterMl(-1)],
       ["setPreparedOn", () => setPreparedOn(FIRST, "2099-01-01")],
       ["markPrepared", () => markPrepared(FIRST, "2099-01-01")],
@@ -267,7 +274,6 @@ describe("no exported path can persist an unsanitised state", () => {
       ["setPreparedOn", () => setPreparedOn(FIRST, "2026-01-02")],
       ["markPrepared", () => markPrepared(FIRST, "2026-01-02")],
       ["toggleOwned after a date", () => void (markPrepared(FIRST), toggleOwned(FIRST))],
-      ["setCalibration", () => setCalibration(25)],
       ["setWaterMl", () => setWaterMl(500)],
       ["completeOnboarding", () => completeOnboarding()],
     ];
@@ -413,12 +419,46 @@ describe("sanitizeDeviceState", () => {
     ).toEqual({ [FIRST]: today });
   });
 
-  it("rejects a drops_per_ml that would poison every drop count", () => {
-    const fallback = content.guards.default_drops_per_ml;
-    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, "20", null]) {
-      expect(sanitizeDeviceState({ drops_per_ml: bad }).drops_per_ml).toBe(fallback);
+  it("pins drops_per_ml to the content default, whatever is stored", () => {
+    // v1 has no calibration: the course standardises 20 gotas/mL.
+    const fixed = content.guards.default_drops_per_ml;
+    for (const stored of [25, 10, 0, -5, Number.NaN, "20", null]) {
+      expect(sanitizeDeviceState({ drops_per_ml: stored }).drops_per_ml).toBe(fixed);
     }
-    expect(sanitizeDeviceState({ drops_per_ml: 25 }).drops_per_ml).toBe(25);
+  });
+
+  it("drops a pre-feedback calibration without losing any other field", () => {
+    // A blob the old onboarding stepper wrote: a 33 gotas/mL dropper next to
+    // everything else the student had set up.
+    const map = installStorage();
+    const custom = {
+      id: "c1",
+      name: "Minha",
+      base_recipe_id: "",
+      base_fingerprint: "",
+      doses: [{ concentrate_id: FIRST, ml_per_l: 0.25 }],
+    };
+    const stored = {
+      schema: 1,
+      owned_concentrate_ids: [FIRST],
+      prepared_on: { [FIRST]: "2026-11-01" },
+      drops_per_ml: 33,
+      water_ml: 750,
+      onboarding_done: true,
+      substitutions: {},
+      base_water_id: "destilada",
+      custom_recipes: [custom],
+    };
+    map.set(STORAGE_KEY, JSON.stringify(stored));
+    expect(readDeviceState()).toEqual({
+      ...stored,
+      schema: DEVICE_SCHEMA,
+      drops_per_ml: content.guards.default_drops_per_ml,
+    });
+  });
+
+  it("exposes no calibration write", () => {
+    expect(store).not.toHaveProperty("setCalibration");
   });
 
   it("rejects a non-positive water volume", () => {
@@ -525,15 +565,13 @@ describe("one shared snapshot", () => {
     // Another tab writes the key directly; this tab's snapshot is now stale.
     map.set(
       STORAGE_KEY,
-      JSON.stringify({ ...defaultDeviceState(), drops_per_ml: 33 }),
+      JSON.stringify({ ...defaultDeviceState(), water_ml: 750 }),
     );
-    expect(consumer.current().drops_per_ml).toBe(
-      content.guards.default_drops_per_ml,
-    );
+    expect(consumer.current().water_ml).toBe(DEFAULT_WATER_ML);
 
     fireStorageEvent(STORAGE_KEY);
 
-    expect(consumer.current().drops_per_ml).toBe(33);
+    expect(consumer.current().water_ml).toBe(750);
     consumer.unmount();
   });
 
@@ -557,15 +595,6 @@ describe("one shared snapshot", () => {
 });
 
 describe("actions sanitise on write, not only on read", () => {
-  it("rejects a drops_per_ml of 0 before it reaches storage or the screen", () => {
-    const map = installStorage();
-    setCalibration(0);
-    expect(getSnapshot().drops_per_ml).toBe(content.guards.default_drops_per_ml);
-    expect(JSON.parse(map.get(STORAGE_KEY) ?? "{}").drops_per_ml).toBe(
-      content.guards.default_drops_per_ml,
-    );
-  });
-
   it("rejects an owned id that is not in the content", () => {
     const map = installStorage();
     updateDeviceState({ owned_concentrate_ids: ["gone-from-content"] });
@@ -809,18 +838,18 @@ describe("writes merge against the device, not a stale snapshot", () => {
     const map = installStorage();
     const consumer = mountConsumer(); // snapshot captured at the defaults
 
-    // Another tab calibrates the dropper. No storage event is delivered (the
+    // Another tab changes the volume. No storage event is delivered (the
     // browser can drop it, or the consumer may not be listening yet), so this
     // tab's in-memory snapshot is stale.
     map.set(
       STORAGE_KEY,
-      JSON.stringify({ ...defaultDeviceState(), drops_per_ml: 33 }),
+      JSON.stringify({ ...defaultDeviceState(), water_ml: 750 }),
     );
 
     toggleOwned(FIRST);
 
     expect(getSnapshot()).toMatchObject({
-      drops_per_ml: 33,
+      water_ml: 750,
       owned_concentrate_ids: [FIRST],
     });
     consumer.unmount();
@@ -829,11 +858,11 @@ describe("writes merge against the device, not a stale snapshot", () => {
   it("applies two writes in the same tick, not just the last one", () => {
     installStorage();
     toggleOwned(FIRST);
-    setCalibration(25);
+    setWaterMl(500);
     completeOnboarding();
     expect(getSnapshot()).toMatchObject({
       owned_concentrate_ids: [FIRST],
-      drops_per_ml: 25,
+      water_ml: 500,
       onboarding_done: true,
     });
   });
@@ -844,5 +873,118 @@ describe("writes merge against the device, not a stale snapshot", () => {
     expect(getSnapshot().owned_concentrate_ids).toEqual([FIRST]);
     toggleOwned(FIRST);
     expect(getSnapshot().owned_concentrate_ids).toEqual([]);
+  });
+});
+
+describe("substitutions (RMP-260)", () => {
+  it("keeps only Juliana's rules, on recipes that exist", () => {
+    expect(
+      sanitizeDeviceState({
+        substitutions: {
+          leve: { khco3: "nahco3", khco3x: "nahco3", "mgso4-7h2o": "khco3" },
+          "no-such-recipe": { khco3: "nahco3" },
+          equilibrada: "junk",
+        },
+      }).substitutions,
+    ).toEqual({ leve: { khco3: "nahco3" } });
+  });
+
+  it("applies a swap and undoes it", () => {
+    installStorage();
+    setSubstitution("leve", "khco3", "nahco3");
+    expect(getSnapshot().substitutions).toEqual({ leve: { khco3: "nahco3" } });
+    setSubstitution("leve", "khco3", null);
+    expect(getSnapshot().substitutions).toEqual({});
+  });
+});
+
+describe("base water (RMP-261)", () => {
+  it("keeps a known profile and drops an unknown one back to destilada", () => {
+    expect(sanitizeDeviceState({ base_water_id: "minalba" }).base_water_id).toBe("minalba");
+    expect(sanitizeDeviceState({ base_water_id: "crystal" }).base_water_id).toBe("destilada");
+    expect(sanitizeDeviceState({ base_water_id: 7 }).base_water_id).toBe("destilada");
+  });
+
+  it("persists the choice and resolves it to the content profile", () => {
+    const map = installStorage();
+    setBaseWater("bonafont");
+    expect(getSnapshot().base_water_id).toBe("bonafont");
+    expect(JSON.parse(map.get(STORAGE_KEY)!).base_water_id).toBe("bonafont");
+    expect(baseWaterOf(getSnapshot()).ions.Mg).toBe(0.6);
+  });
+});
+
+describe("custom recipes (RMP-264)", () => {
+  const recipe = {
+    id: "r1",
+    name: "Geisha domingo",
+    base_recipe_id: "mais-doce",
+    base_fingerprint: "fp",
+    doses: [{ concentrate_id: "mg-30k", ml_per_l: 0.6 }],
+  };
+
+  it("persists a save, survives a reload, and replaces by id", () => {
+    const map = installStorage();
+    expect(saveCustomRecipe(recipe)).toBe(true);
+    resetSnapshotForTests(); // a reload: the module state is gone, storage is not
+    expect(getSnapshot().custom_recipes).toEqual([recipe]);
+
+    saveCustomRecipe({ ...recipe, name: "Geisha sábado" });
+    expect(getSnapshot().custom_recipes.map((r) => r.name)).toEqual(["Geisha sábado"]);
+    expect(JSON.parse(map.get(STORAGE_KEY)!).custom_recipes).toHaveLength(1);
+  });
+
+  it("never stores an unusable recipe", () => {
+    installStorage();
+    saveCustomRecipe({ ...recipe, name: " " });
+    expect(getSnapshot().custom_recipes).toEqual([]);
+  });
+
+  it("does not touch the other fields", () => {
+    installStorage();
+    setBaseWater("minalba");
+    saveCustomRecipe(recipe);
+    expect(getSnapshot().base_water_id).toBe("minalba");
+  });
+});
+
+describe("schema version and user data (RMP-264)", () => {
+  const recipe = {
+    id: "r1",
+    name: "Geisha domingo",
+    base_recipe_id: "mais-doce",
+    base_fingerprint: "fp",
+    doses: [
+      { concentrate_id: "mg-30k", ml_per_l: 0.6 },
+      { concentrate_id: "renamed-away", ml_per_l: 1 },
+    ],
+  };
+
+  it("reads a pre-versioning blob (no schema) as v1, keeping its fields", () => {
+    expect(migrate({ water_ml: 500 })).toEqual({ water_ml: 500, schema: 1 });
+    installStorage(JSON.stringify({ water_ml: 500, onboarding_done: true }));
+    expect(getSnapshot()).toMatchObject({ schema: DEVICE_SCHEMA, water_ml: 500, onboarding_done: true });
+  });
+
+  it("keeps a dose whose concentrate content no longer ships, across load + commit", () => {
+    const map = installStorage(JSON.stringify({ custom_recipes: [recipe] }));
+    expect(getSnapshot().custom_recipes).toEqual([recipe]);
+    setWaterMl(700); // an unrelated write re-reads, sanitises and persists everything
+    expect(JSON.parse(map.get(STORAGE_KEY)!).custom_recipes).toEqual([recipe]);
+  });
+
+  it("never overwrites a blob written by a newer schema — runs in memory only", () => {
+    const newer = JSON.stringify({ schema: DEVICE_SCHEMA + 1, water_ml: 500, future_field: [1] });
+    const map = installStorage(newer);
+    expect(setWaterMl(700)).toBe(false);
+    expect(getSnapshot().water_ml).toBe(700);
+    expect(map.get(STORAGE_KEY)).toBe(newer);
+  });
+
+  it("reports a refused recipe as not saved, and keeps the stored one", () => {
+    installStorage();
+    saveCustomRecipe(recipe);
+    expect(saveCustomRecipe({ ...recipe, name: "  " })).toBe(false);
+    expect(getSnapshot().custom_recipes).toEqual([recipe]);
   });
 });

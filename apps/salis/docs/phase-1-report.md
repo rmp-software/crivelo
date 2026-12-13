@@ -131,7 +131,8 @@ that lineage her grams differ, and only the template changes.
 
 **The dropper must stay calibrated.** USP's "20 drops per mL" holds for water
 only; Farmacopeia Brasileira requires per-device calibration, and real Brazilian
-droppers span 10–40 gotas/mL. The onboarding calibration screen stays.
+droppers span 10–40 gotas/mL. *(Superseded: the course standardises
+20 gotas/mL for v1 and the calibration screen was removed.)*
 
 Two corrections came out of the research:
 

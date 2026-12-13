@@ -19,6 +19,7 @@ function templateSources(): Sources {
     base_waters: read("base_waters.csv"),
     guards: read("guards.csv"),
     lessons: read("lessons.csv"),
+    contacts: read("contacts.csv"),
   };
 }
 
@@ -129,6 +130,15 @@ describe("referential integrity", () => {
         "dup;B;2;0;0;0;0;x",
     });
     expect(messages(report)).toMatch(/duplicate id "dup"/);
+  });
+
+  it("reserves the recipe id \"minha\" — S6's route would shadow it", () => {
+    const { report } = importWith({
+      recipes:
+        "id;name_pt;promise_pt;methods;target_Ca;target_Mg;target_HCO3;target_Na;target_K;concentrate_ids;espresso_safe;plane_x;plane_y;level\n" +
+        "minha;R;p;V60;0;15;0;0;0;mg-30k;não;;;iniciante",
+    });
+    expect(messages(report)).toMatch(/recipe id "minha" is reserved/);
   });
 });
 
@@ -289,6 +299,69 @@ describe("lessons", () => {
     const lesson = content.lessons.find((l) => l.id === "como-preparar-concentrados")!;
     expect(lesson.body_md).toContain("\n");
     expect(lesson.body_md).toMatch(/1\. Pese o sal/);
+  });
+});
+
+describe("contacts", () => {
+  it("omits every blank value, so the shipped template has no links", () => {
+    expect(importWith({}).content.contacts).toEqual({});
+  });
+
+  it("keeps filled values and rejects malformed or unknown ones", () => {
+    const ok = importWith({
+      contacts: "key;value\ninstagram_url;https://www.instagram.com/ig\nyoutube_url;\nemail;a@example.test",
+    });
+    expect(messages(ok.report)).toBe("");
+    expect(ok.content.contacts).toEqual({
+      instagram_url: "https://www.instagram.com/ig",
+      email: "a@example.test",
+    });
+
+    const bad = importWith({
+      contacts: "key;value\ninstagram_url;instagram.com/x\nemail;nope\ntiktok_url;https://x.test",
+    });
+    expect(messages(bad.report)).toMatch(/must be a full https:\/\/ URL/);
+    expect(messages(bad.report)).toMatch(/is not an email address/);
+    expect(messages(bad.report)).toMatch(/unknown key "tiktok_url"/);
+  });
+
+  it("rejects a duplicate key instead of letting the last row win", () => {
+    const { content, report } = importWith({
+      contacts: "key;value\nemail;a@example.test\nemail;b@example.test",
+    });
+    expect(messages(report)).toMatch(/duplicate key "email"/);
+    expect(content.contacts.email).toBe("a@example.test");
+  });
+
+  it("accepts only each platform's own hosts", () => {
+    const ok = importWith({
+      contacts: [
+        "key;value",
+        "instagram_url;https://instagram.com/juliana",
+        "youtube_url;https://youtu.be/abc",
+      ].join("\n"),
+    });
+    expect(messages(ok.report)).toBe("");
+    for (const value of [
+      "https://www.youtube.com/@juliana",
+      "https://m.youtube.com/@juliana",
+      "https://youtube.com/@juliana",
+    ]) {
+      const { report } = importWith({ contacts: `key;value\nyoutube_url;${value}` });
+      expect(messages(report)).toBe("");
+    }
+
+    for (const [key, value] of [
+      ["instagram_url", "https://example.test/ig"],
+      ["instagram_url", "https://instagram.com.evil.test/x"],
+      ["instagram_url", "https://www.youtube.com/@juliana"],
+      ["youtube_url", "https://www.instagram.com/juliana"],
+      ["youtube_url", "https://notyoutube.com/x"],
+    ]) {
+      const { content, report } = importWith({ contacts: `key;value\n${key};${value}` });
+      expect(messages(report)).toMatch(/must be a link on/);
+      expect(content.contacts).toEqual({});
+    }
   });
 });
 

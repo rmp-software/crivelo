@@ -30,8 +30,9 @@ import { content } from "../../content";
  * then falls back to a full browser navigation, which is a plain document
  * request, which the precache CAN serve. Precaching the documents is therefore
  * what closes the gap — and it is also why `generateStaticParams` is not needed
- * on the dynamic segments: the worker fetches each URL once at install time,
- * server render and all.
+ * on the recipe and concentrate segments: the worker fetches each URL once at
+ * install time, server render and all. (`/aprender` is one page — every FAQ
+ * entry is an accordion item on it — so the single entry covers them all.)
  *
  * Derived from `content`, never hand-listed, so a recipe Juliana adds to the
  * sheet is precached by virtue of being in it.
@@ -41,6 +42,10 @@ const appRoutes = [
   "/receitas",
   "/concentrados",
   "/aprender",
+  // S6 (RMP-264): ONE document for every custom recipe — they live on the
+  // device and are addressed by fragment (`#id=…`), which never reaches the
+  // network, so this entry covers them all. See `receitas/minha/page.tsx`.
+  "/receitas/minha",
   ...content.recipes.flatMap((recipe) => [
     `/receitas/${recipe.id}`,
     // S3 modo preparo. The screen most likely to be opened with no network —

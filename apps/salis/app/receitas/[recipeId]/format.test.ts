@@ -4,9 +4,9 @@ import {
   WATER_MIN_ML,
   clampWaterMl,
   dropsUnit,
-  formatMgPerL,
   formatMl,
   formatWhole,
+  isMissing,
   rowNoteKind,
   splitQuantities,
   splitSeparators,
@@ -67,13 +67,6 @@ describe("stepWaterMl", () => {
   });
 });
 
-describe("formatMgPerL", () => {
-  it("shows at most one decimal", () => {
-    expect(formatMgPerL(8)).toBe("8");
-    expect(formatMgPerL(71.1379)).toBe("71,1");
-  });
-});
-
 describe("rowNoteKind", () => {
   const nothing = {
     missing: false,
@@ -99,16 +92,22 @@ describe("rowNoteKind", () => {
     expect(rowNoteKind({ ...nothing, hasPrepDate: true })).toBe("prepared-on");
   });
 
-  it("prefers the link out of a missing row to every other note", () => {
+  it("prefers the link out of a missing row to every note but covered-by-base", () => {
     expect(
       rowNoteKind({
         missing: true,
-        coveredByBase: true,
+        coveredByBase: false,
         expired: true,
         highDropCount: true,
         hasPrepDate: true,
       }),
     ).toBe("missing");
+  });
+
+  it("a row the base water covers needs no bottle: no swap, no prep CTA (RMP-261)", () => {
+    expect(rowNoteKind({ ...nothing, missing: true, coveredByBase: true })).toBe(
+      "covered-by-base",
+    );
   });
 
   it("says the dose is already in the water before it says it is old", () => {
@@ -239,5 +238,14 @@ describe("splitSeparators", () => {
   it("gives same-shaped numbers the same segmentation", () => {
     expect(splitSeparators("9,9").length).toBe(splitSeparators("1,1").length);
     expect(splitSeparators("999").length).toBe(splitSeparators("111").length);
+  });
+});
+
+describe("isMissing (RMP-261)", () => {
+  it("is a KNOWN absence of a bottle the jug actually needs", () => {
+    expect(isMissing(false, false)).toBe(true);
+    expect(isMissing(false, true)).toBe(false); // covered: no bottle needed
+    expect(isMissing(null, false)).toBe(false); // hydration: unknown
+    expect(isMissing(true, false)).toBe(false);
   });
 });

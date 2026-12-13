@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "./use-hash";
 import type { ReactNode } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
@@ -62,17 +62,22 @@ export const titleFocus = "outline-none";
  * not `Salis`). It is also the brand's only appearance inside the app — until
  * now the drop lived exclusively in the installed icon.
  *
- * Back is a `Link` to a fixed destination, not `router.back()`. A student
- * reaches a pushed screen from a shared link or a cold standalone launch just
- * as often as from inside the app, and in those cases there is no history entry
- * to pop — so the destination has to be named rather than popped. It is the
+ * Back NAMES a fixed destination rather than calling `router.back()`. A
+ * student reaches a pushed screen from a shared link or a cold standalone
+ * launch just as often as from inside the app, and in those cases there is no
+ * history entry to pop — so the destination has to be named. When the student
+ * DID arrive from it, the `AppLink` pops instead of pushing (see HISTORY in
+ * `use-hash.tsx`), so back never stacks a duplicate. It is the
  * owning tab, EXCEPT for a screen pushed from another pushed screen, which
- * returns to its parent (S3 modo preparo → S2 the recipe).
+ * returns to its parent (S3 modo de preparo → S2 the recipe; S4 → the screen
+ * named in its `#de=` fragment). It is an `AppLink`, so a back target on the
+ * same document (S6's `#edit=` → `#id=`) still switches the screen.
  */
 export function TopBar({
   title,
   subtitle,
   backHref,
+  backLabel,
   rightAction,
 }: {
   title: string;
@@ -84,6 +89,15 @@ export function TopBar({
   subtitle?: string;
   /** Set on a pushed screen: where the back control goes — see above. */
   backHref?: string;
+  /**
+   * A WORD beside the back chevron — S6's "‹ Cancelar" (`docs/01` § S6
+   * wireframe: `‹ Cancelar   Minha receita   Salvar`). Switches the bar to the
+   * text-action shape: two side slots of EQUAL width (a `1fr auto 1fr` grid,
+   * each slot as wide as the wider action needs), so a word on either side
+   * keeps the title centred — the 44 px icon slots cannot. Pair it with a text
+   * `rightAction`. Screens without it render exactly as before.
+   */
+  backLabel?: string;
   /**
    * Trailing control on the 56 px bar — `⚙` on a root tab, `⋯` on a pushed
    * screen (see the wireframes in `docs/01-v1-plan.md` § Screens).
@@ -97,6 +111,42 @@ export function TopBar({
    */
   rightAction?: ReactNode;
 }) {
+  if (backHref && backLabel) {
+    return (
+      <header className="sticky top-0 z-10 grid h-topbar grid-cols-[1fr_auto_1fr] items-center gap-1 bg-bg px-2">
+        <Button
+          asChild
+          variant="ghost"
+          // text-fg / no-underline: the base stylesheet paints a bare <a> in
+          // link blue and underlines it on hover. Same press scale as above.
+          className="h-tap-min justify-self-start gap-0.5 px-1.5 text-body font-normal text-fg no-underline active:scale-[.94]"
+        >
+          <AppLink href={backHref}>
+            <Icon name="chevron-left" size={22} />
+            {backLabel}
+          </AppLink>
+        </Button>
+        <div className="flex min-w-0 flex-col items-center">
+          <h1
+            tabIndex={-1}
+            className={cn(
+              "max-w-full truncate text-center text-[17px]/[22px] font-semibold text-fg",
+              titleFocus,
+            )}
+          >
+            {title}
+          </h1>
+          {subtitle && (
+            <p className="max-w-full truncate font-mono text-data-xs text-fg-3">
+              <Quantities text={subtitle} />
+            </p>
+          )}
+        </div>
+        <div className="flex justify-end">{rightAction}</div>
+      </header>
+    );
+  }
+
   if (backHref) {
     return (
       <header className="sticky top-0 z-10 flex h-topbar items-center gap-1 bg-bg px-2">
@@ -110,9 +160,9 @@ export function TopBar({
           // scale steps (95 would be nearest-step rounding).
           className="size-tap-min text-fg active:scale-[.94]"
         >
-          <Link href={backHref} aria-label="Voltar">
+          <AppLink href={backHref} aria-label="Voltar">
             <Icon name="chevron-left" size={22} />
-          </Link>
+          </AppLink>
         </Button>
         <div className="flex min-w-0 flex-1 flex-col items-center">
           {/* 17px/22px: the handoff's compact-bar title size, off the named

@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@crivelo/ui/lib/utils";
 import { Icon } from "./icons";
 import { TABS, isRootTabPath } from "./tabs";
+import { useStampEntry } from "./use-hash";
 
 /**
  * The navigation frame every screen renders inside.
@@ -38,6 +39,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const navigated = useRef(false);
+  // Stamps each new history entry with its predecessor, so back controls pop
+  // instead of stacking duplicates (see HISTORY in `use-hash.tsx`).
+  useStampEntry();
 
   /**
    * Move focus to the new screen's `<h1>` on every client navigation (TopBar

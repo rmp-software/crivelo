@@ -18,8 +18,12 @@ export const WATER_MIN_ML = 100;
 export const WATER_MAX_ML = 5000;
 export const WATER_STEP_ML = 100;
 
-/** The quick chips, from the S2 wireframe (`docs/01-v1-plan.md` § Screens). */
-export const WATER_PRESETS_ML = [500, 1000, 2000];
+/**
+ * The quick chips. Juliana's live test (Dec 2026) replaced the wireframe's
+ * 500 / 1.000 / 2.000: a cup, a V60 batch and a jug. 250 sits off the 100 mL
+ * grid on purpose; `stepWaterMl` snaps it back on the first press.
+ */
+export const WATER_PRESETS_ML = [250, 500, 1000];
 
 /**
  * Hold a volume inside the stepper's range.
@@ -83,11 +87,29 @@ export function dropsUnit(drops: number): string {
   return drops === 1 ? "gota" : "gotas";
 }
 
-const ionFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
-
-/** An ion concentration for the *ver íons* sheet, in mg/L. */
-export function formatMgPerL(mgPerL: number): string {
-  return ionFormat.format(mgPerL);
+/**
+ * Where a recipe's screens live. A preset has real routes; an S6 recipe lives
+ * on the device, so its screens are fragments of the one precached
+ * `/receitas/minha` document (see `app/use-hash.ts`).
+ */
+export function recipeHrefs(
+  recipeId: string,
+  customId?: string,
+): { self: string; preparo: string; list: string; edit?: string } {
+  if (!customId) {
+    return {
+      self: `/receitas/${recipeId}`,
+      preparo: `/receitas/${recipeId}/preparo`,
+      list: "/receitas",
+    };
+  }
+  const id = encodeURIComponent(customId);
+  return {
+    self: `/receitas/minha#id=${id}`,
+    preparo: `/receitas/minha#preparo=${id}`,
+    edit: `/receitas/minha#edit=${id}`,
+    list: "/receitas#minhas",
+  };
 }
 
 /**
@@ -100,12 +122,14 @@ export function formatMgPerL(mgPerL: number): string {
  * the next row's hero count off a 390 px frame.
  *
  * The order is the student's order, not the engine's:
- *  - `missing` first — it is the only interactive note and the only one that
+ *  - `covered-by-base` first (RMP-261): the starting water already holds this
+ *    ion, so the row doses nothing and needs no bottle — offering a swap or a
+ *    prep recipe for it would send the student after a bottle they do not
+ *    need, and a measuring hint would be about nothing. Reachable whenever the
+ *    chosen base water (S2's "Água de partida" chip) meets a target.
+ *  - `missing` next — it is the only interactive note and the only one that
  *    leads anywhere, and nothing else about a bottle they do not have is
  *    actionable.
- *  - `covered-by-base` next: the dose is zero, so a measuring hint about it
- *    would be about nothing. (Unreachable while the base water is distilled —
- *    see BASE_WATER — and live again the day RMP-261 lets a student pick one.)
  *  - `expired` over `high-drop-count`, because the shelf-life ⚠ has no other
  *    carrier on the row, while a high drop count already flipped the row's hero
  *    number to millilitres with the drops printed under it: the band is that
@@ -131,8 +155,8 @@ export function rowNoteKind(flags: {
   highDropCount: boolean;
   hasPrepDate: boolean;
 }): RowNoteKind {
-  if (flags.missing) return "missing";
   if (flags.coveredByBase) return "covered-by-base";
+  if (flags.missing) return "missing";
   if (flags.expired) return "expired";
   if (flags.highDropCount) return "high-drop-count";
   return flags.hasPrepDate ? "prepared-on" : "none";
@@ -184,4 +208,14 @@ const SEPARATOR = /([.,])/;
 
 export function splitSeparators(value: string): string[] {
   return value.split(SEPARATOR);
+}
+
+/**
+ * Whether a row's bottle is KNOWN to be missing — the dim, the dashed rule and
+ * the "Usar…" / "Preparar" offers on S2 and S3. `null` ownership (the hydration
+ * render) is unknown, not missing. A row the base water covers doses nothing,
+ * so it needs no bottle and is never missing (RMP-261).
+ */
+export function isMissing(have: boolean | null, coveredByBase: boolean): boolean {
+  return have === false && !coveredByBase;
 }

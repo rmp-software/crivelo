@@ -4,9 +4,50 @@ import {
   formatBrDate,
   formatGrams,
   formatWhole,
+  originFromHash,
   parseFormula,
   parseSteps,
+  prepHref,
 } from "./prep-content";
+
+describe("prepHref / originFromHash", () => {
+  it("round-trips an origin through the fragment, a nested hash included", () => {
+    for (const origin of [
+      "/receitas/mais-doce",
+      "/receitas/mais-doce/preparo",
+      "/receitas/minha#id=abc",
+    ]) {
+      const href = prepHref("khco3-30k", origin);
+      expect(href.startsWith("/concentrados/khco3-30k#de=")).toBe(true);
+      expect(originFromHash(href.slice(href.indexOf("#")))).toBe(origin);
+    }
+  });
+
+  it("refuses anything that is not an in-app path", () => {
+    const de = (value: string) => `#de=${encodeURIComponent(value)}`;
+    expect(originFromHash(null)).toBeNull();
+    expect(originFromHash("")).toBeNull();
+    expect(originFromHash("#outra=1")).toBeNull();
+    expect(originFromHash(de("https://evil.example"))).toBeNull();
+    expect(originFromHash(de("//evil.example"))).toBeNull();
+    expect(originFromHash(de("/\\evil.example"))).toBeNull();
+    // The URL parser strips tab/CR/LF before resolving, so these are `//evil`.
+    expect(originFromHash(de("/\t/evil.com"))).toBeNull();
+    expect(originFromHash(de("/\n/evil.com"))).toBeNull();
+    expect(originFromHash(de("/\r/evil.com"))).toBeNull();
+    // `%5C` decodes to a backslash, which a special URL reads as `/`.
+    expect(originFromHash("#de=%2F%5Cevil.com")).toBeNull();
+    expect(originFromHash("#de=%2F%09%2Fevil.com")).toBeNull();
+    expect(originFromHash(de("javascript:alert(1)"))).toBeNull();
+    expect(originFromHash(de("//["))).toBeNull();
+  });
+
+  it("returns the normalised path, never the raw value", () => {
+    expect(originFromHash(`#de=${encodeURIComponent("/receitas\t/x")}`)).toBe(
+      "/receitas/x",
+    );
+  });
+});
 
 describe("parseFormula", () => {
   it("subscripts the digits after an element symbol", () => {

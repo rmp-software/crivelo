@@ -31,7 +31,8 @@ who finished the course makes correct water at home without messaging Juliana.**
   volume on screen. GH/KH as CaCO₃ is the one summary line. Ion mg/L lives behind
   a tap. **Never show ppm-of-salt to the user.**
 - **Juliana's content is data, not code.** Presets, concentrates, minerals,
-  equivalence rules, base waters, guards and lessons come from `content/*.json`,
+  equivalence rules, base waters, guards, lessons (the Aprender FAQ) and
+  contact links come from `content/*.json`,
   generated from her spreadsheet by `scripts/import-content`. **Never hardcode a
   recipe in a component.**
 - **Never block a brew.** A missing concentrate dims a row; it never hides the
@@ -50,7 +51,9 @@ gotas = (C_alvo − C_base) [mg/L] × V [L] / y [mg de íon por gota]
 y     = (m_sal [g] × f_íon × 1000 / V_conc [mL]) × v_gota [mL]
 ```
 
-Defaults: `v_gota = 0.05 mL` (20 gotas/mL), overridable per device. Round to the
+Defaults: `v_gota = 0.05 mL` (20 gotas/mL), **fixed in v1** — no calibration
+screen, no user control; the engine keeps `drops_per_ml` as the formula's knob
+and reads it from `guards.default_drops_per_ml`. Round to the
 nearest whole drop; <3 drops → show mL first; >60 drops → show mL first and flag.
 
 GH (as CaCO₃) = Ca × 2.497 + Mg × 4.118. KH (as CaCO₃) = HCO₃ × 0.820.
@@ -58,14 +61,17 @@ GH (as CaCO₃) = Ca × 2.497 + Mg × 4.118. KH (as CaCO₃) = HCO₃ × 0.820.
 Plane: `x = clamp((0.5 − KH/GH)/0.35 − Na/80 + 0.3·(CaShare − 0.5), −1, 1)`,
 `y = clamp((GH − 80)/80, −1, 1)`.
 
-## Two open questions block the engine's numeric tests
+## Open questions for the engine's numeric tests
 
 1. **Is Juliana's "30.000 ppm" concentrate ppm of the ion or of the salt?** Same
    bottle, 1.6× different drop counts. Mitigated by design: a concentrate stores
    `m_sal`, `V_conc` and the mineral, and derives the rest — so the answer
    changes test fixtures, never code.
-2. **Does the course standardise a dropper?** If yes, hardcode `v_gota`; if no,
-   keep the onboarding calibration screen.
+2. ~~**Does the course standardise a dropper?**~~ **Answered (Dec 2026 live
+   test with Juliana): the course standardises 20 gotas/mL for v1.** The
+   onboarding calibration step and `setCalibration` are gone; the device store
+   pins `drops_per_ml` to `guards.default_drops_per_ml` and ignores any value an
+   earlier build persisted.
 
 Until answered, test against the Barista Hustle and Rao/Perger recipes in
 `docs/02` (their grams and ppm are published) and mark Juliana-dependent fixtures
@@ -117,7 +123,7 @@ Voice is the teacher's: precise, didactic, one thing per sentence, imperative
 overlines are the only uppercase. Helper text, toasts and errors are full
 sentences with a period; button labels and titles have none. pt-BR number formats
 (`30.000 ppm`, `1,5 L`, `3,00 g`). Course vocabulary: *concentrado, receita,
-gotas, sal/sais, água de partida, modo preparo, Aprender*.
+gotas, sal/sais, água de partida, modo de preparo, Aprender*.
 
 Avoid: lifestyle/ritual language ("seu ritual", "a xícara perfeita"),
 diminutives ("gotinhas"), exclamation marks, "Ops!", emoji, vague quantities
@@ -145,6 +151,15 @@ are cached under their exact `?_rsc=<hash>` URL, and that hash differs between t
 prefetch and the navigation, so the router falls back to a full browser navigation —
 which only works if the document is precached. A recipe Juliana adds is covered
 automatically; a NEW static route (a new tab, say) must be added to `appRoutes`.
+
+**Device-local ids ride in the URL fragment.** Anything that lives only on the
+device (S6's saved recipes, RMP-264) has ids unknown at build time, so a route
+per id can never be precached and dies offline. Use ONE static route listed in
+`appRoutes` and put the id in the fragment — `/receitas/minha#id=…`,
+`#base=…` — never a query string (it changes the document URL and misses the
+precache). Read it with `app/use-hash.ts`, and pass `scroll={false}` on links
+into a fragment URL (Next otherwise scrolls the new screen under the sticky
+bar). The importer reserves `minha` as a recipe id for the same reason.
 
 ## Repo layout (target, from the plan)
 
