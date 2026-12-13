@@ -31,7 +31,8 @@ who finished the course makes correct water at home without messaging Juliana.**
   volume on screen. GH/KH as CaCO₃ is the one summary line. Ion mg/L lives behind
   a tap. **Never show ppm-of-salt to the user.**
 - **Juliana's content is data, not code.** Presets, concentrates, minerals,
-  equivalence rules, base waters, guards and lessons come from `content/*.json`,
+  equivalence rules, base waters, guards, lessons (the Aprender FAQ) and
+  contact links come from `content/*.json`,
   generated from her spreadsheet by `scripts/import-content`. **Never hardcode a
   recipe in a component.**
 - **Never block a brew.** A missing concentrate dims a row; it never hides the
@@ -122,7 +123,7 @@ Voice is the teacher's: precise, didactic, one thing per sentence, imperative
 overlines are the only uppercase. Helper text, toasts and errors are full
 sentences with a period; button labels and titles have none. pt-BR number formats
 (`30.000 ppm`, `1,5 L`, `3,00 g`). Course vocabulary: *concentrado, receita,
-gotas, sal/sais, água de partida, modo preparo, Aprender*.
+gotas, sal/sais, água de partida, modo de preparo, Aprender*.
 
 Avoid: lifestyle/ritual language ("seu ritual", "a xícara perfeita"),
 diminutives ("gotinhas"), exclamation marks, "Ops!", emoji, vague quantities

@@ -38,13 +38,7 @@ const MINERAL_BY_ID = new Map(
 /**
  * How many of Juliana's recipes list this concentrate — the "libera N receitas"
  * of the wireframe, and the one number an unowned row carries.
- *
- * `app/onboarding/unlocking-concentrate.ts` computes the same count inside its
- * loop, and S4's header does it inline too. It is NOT imported here because
- * that function answers a different question — "which single concentrate wins?"
- * — and returns only the winner, so there is no per-concentrate count to reuse.
- * Lifting the shared one-liner into a module both screens import means editing
- * `app/onboarding/`, which this sub-issue does not own; see the report.
+ * S4's header computes the same count inline.
  */
 function recipesUnlockedBy(concentrateId: string): number {
   return content.recipes.filter((recipe) =>
@@ -65,9 +59,7 @@ function recipesUnlockedBy(concentrateId: string): number {
  * `to_mineral_id` unique, so a second substitute for the same mineral is
  * authorable; today Juliana ships exactly one per mineral. The tie-break is
  * content order — the row names the first substitute she listed, which is the
- * order she chose. `app/onboarding/unlocking-concentrate.ts`
- * § findUnlockingConcentrate makes the same call explicitly for its own ties.
- * One name, not a list: the slot is one line.
+ * order she chose. One name, not a list: the slot is one line.
  */
 function substituteFor(concentrate: Concentrate): string | null {
   const rule = content.equivalences.find(

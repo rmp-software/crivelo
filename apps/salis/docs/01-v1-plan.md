@@ -260,7 +260,7 @@ Tapping *Usar NaHCO₃* swaps the row in place, recomputes (still 20 gotas here,
 └──────────────────────────────────────┘
 ```
 
-**Aprender (tab)** is static content from Juliana rendered as short lessons: why water comes first, how to prepare concentrates safely, how to read the plane (with all presets plotted), where to buy salts in Brazil, FAQ. No wireframe needed; it is a list of articles.
+**Aprender (tab)** is static content from Juliana rendered as short lessons: why water comes first, how to prepare concentrates safely, how to read the plane (with all presets plotted), where to buy salts in Brazil, FAQ. No wireframe needed; it is one page of FAQ accordion items (updated after the first test with Juliana), with her contact links when she provides them.
 
 ## What Juliana supplies
 
