@@ -4,7 +4,26 @@ import { useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import { markPrepared, useDeviceStore } from "../../device-store";
 import { Quantities } from "../../quantities";
-import { formatBrDate, formatWhole } from "./prep-content";
+import { TopBar } from "../../top-bar";
+import { AppLink, useHash } from "../../use-hash";
+import { formatBrDate, formatWhole, originFromHash } from "./prep-content";
+
+/**
+ * S4's bar. Back returns to the screen that sent the student here — a recipe
+ * or modo de preparo, named in the `#de=` fragment (`prepHref`) — and to the
+ * shelf otherwise (opened from S5, onboarding, or a cold launch). Before the
+ * fragment is read (server render, hydration) it is the shelf.
+ */
+export function PrepTopBar({ subtitle }: { subtitle: string }) {
+  const origin = originFromHash(useHash());
+  return (
+    <TopBar
+      title="Preparar concentrado"
+      subtitle={subtitle}
+      backHref={origin ?? "/concentrados"}
+    />
+  );
+}
 
 /**
  * The bottom of S4: the text to write on the bottle, how long it keeps, and the
@@ -40,6 +59,7 @@ export function PrepStatus({
 }) {
   const { state, loaded } = useDeviceStore();
   const [saveFailed, setSaveFailed] = useState(false);
+  const origin = originFromHash(useHash());
 
   const owned = state.owned_concentrate_ids.includes(concentrateId);
   // Possible to own a concentrate with no date: S0 can seed an inventory without
@@ -94,11 +114,23 @@ export function PrepStatus({
       {!loaded ? (
         <div aria-hidden className="h-tap-min" />
       ) : owned ? (
-        <p className="flex min-h-tap-min items-center rounded-md bg-success-soft px-4 text-body text-success-ink">
-          {preparedOn
-            ? `Você preparou este concentrado em ${formatBrDate(preparedOn)}.`
-            : "Você tem este concentrado."}
-        </p>
+        <>
+          <p className="flex min-h-tap-min items-center rounded-md bg-success-soft px-4 text-body text-success-ink">
+            {preparedOn
+              ? `Você preparou este concentrado em ${formatBrDate(preparedOn)}.`
+              : "Você tem este concentrado."}
+          </p>
+          {/* Finishing the prep: straight back to the jug that needed it. */}
+          {origin && (
+            <Button asChild size="lg" className="h-tap-min w-full text-body">
+              <AppLink href={origin}>
+                {/preparo/.test(origin)
+                  ? "Voltar ao modo de preparo"
+                  : "Voltar para a receita"}
+              </AppLink>
+            </Button>
+          )}
+        </>
       ) : (
         <Button
           size="lg"

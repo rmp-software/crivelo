@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import { Input } from "@crivelo/ui/input";
@@ -20,7 +19,6 @@ import { content } from "../../content";
 import {
   CUSTOM_NAME_MAX,
   saveCustomRecipe,
-  useDeviceStore,
   type CustomRecipe,
   type DeviceState,
 } from "../../device-store";
@@ -29,7 +27,7 @@ import { Num, Quantities } from "../../quantities";
 import { SensoryPlane } from "../../sensory-plane";
 import { StepButton } from "../../step-button";
 import { TopBar } from "../../top-bar";
-import { useHash } from "../../use-hash";
+import { goToFragment } from "../../use-hash";
 import { dropsUnit, formatMl, formatWhole } from "../[recipeId]/format";
 import { RecipeWarnings } from "../[recipeId]/recipe-warnings";
 import { BaseUpdatedBadge } from "../base-updated-badge";
@@ -37,7 +35,6 @@ import {
   baseOf,
   comparisonText,
   customAsComputed,
-  defaultBaseRecipe,
   isBaseUpdated,
   newCustomId,
   presetFingerprint,
@@ -53,30 +50,12 @@ const MINERAL_NAME_BY_ID = new Map(content.minerals.map((m) => [m.id, m.name_pt]
  * S6 · Minha receita — start from a preset, move drops, watch the dot
  * (`docs/01-v1-plan.md` § Screens). By drops only: ion-target input is v1.1.
  *
- * Waits for the device store AND the fragment before it builds the form: both
- * decide what the form starts from (`#id=` a saved recipe, `#base=` a preset,
- * nothing → Mais doce), and a form seeded from the hydration defaults would
- * have to be re-seeded under the student's finger.
+ * `page.tsx` decides what the form starts from (`#edit=` a saved recipe,
+ * `#base=` a preset, nothing → Mais doce) once the device store and the
+ * fragment are both read, so the form is never re-seeded under the student's
+ * finger. Saving lands on the recipe's own view (`#id=`).
  */
-export function Builder() {
-  const { state, loaded } = useDeviceStore();
-  const hash = useHash();
-
-  if (!loaded || hash === null) {
-    // The same bar the form renders, minus Salvar, so nothing shifts.
-    return <TopBar title="Minha receita" backHref="/receitas" backLabel="Cancelar" />;
-  }
-
-  const params = new URLSearchParams(hash.slice(1));
-  const saved = state.custom_recipes.find((r) => r.id === params.get("id"));
-  const preset =
-    content.recipes.find((r) => r.id === params.get("base")) ?? defaultBaseRecipe();
-
-  // Keyed by the fragment: a new `#…` is a new form, not an edit of this one.
-  return <BuilderForm key={hash} saved={saved} preset={preset} state={state} />;
-}
-
-function BuilderForm({
+export function Builder({
   saved,
   preset,
   state,
@@ -85,7 +64,6 @@ function BuilderForm({
   preset: Recipe;
   state: DeviceState;
 }) {
-  const router = useRouter();
   // Minted ONCE per form: a second Salvar (double tap, or after a failed
   // write) upserts the same recipe instead of creating another.
   const [id] = useState(() => saved?.id ?? newCustomId());
@@ -148,7 +126,8 @@ function BuilderForm({
       setSaveFailed(true);
       return;
     }
-    router.push("/receitas#minhas", { scroll: false });
+    // Replace, not push: back from the view must not reopen the form.
+    goToFragment(`#id=${encodeURIComponent(id)}`, { replace: true });
   }
 
   return (
@@ -156,7 +135,7 @@ function BuilderForm({
       <TopBar
         title="Minha receita"
         subtitle="Por litro"
-        backHref={saved ? "/receitas#minhas" : "/receitas"}
+        backHref={saved ? `/receitas/minha#id=${encodeURIComponent(saved.id)}` : "/receitas"}
         backLabel="Cancelar"
         rightAction={
           <Button
@@ -277,11 +256,22 @@ function BuilderForm({
         <SensoryPlane focus={mark} recipes={baseline ? [baseline.mark] : []} />
 
         <div className="flex flex-col gap-1.5">
-          <p className="font-mono text-data-md text-fg">
-            GH <Num>{formatWhole(result.gh_caco3)}</Num> · KH{" "}
-            <Num>{formatWhole(result.kh_caco3)}</Num>
+          {/* Words, not "GH/KH" — the same line S2 prints (Juliana's live
+              test), with the base's figures beside it. */}
+          <p className="text-body text-fg">
+            Dureza{" "}
+            <span className="font-mono text-data-md">
+              <Num>{formatWhole(result.gh_caco3)}</Num>
+            </span>
+            <span aria-hidden className="px-1.5 text-fg-3">
+              ·
+            </span>
+            Alcalinidade{" "}
+            <span className="font-mono text-data-md">
+              <Num>{formatWhole(result.kh_caco3)}</Num>
+            </span>
             {baseline && (
-              <span className="ml-2 text-data-sm text-fg-3">
+              <span className="ml-2 font-mono text-data-sm text-fg-3">
                 (era <Num>{formatWhole(baseline.result.gh_caco3)}</Num> ·{" "}
                 <Num>{formatWhole(baseline.result.kh_caco3)}</Num>)
               </span>

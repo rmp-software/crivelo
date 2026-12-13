@@ -14,8 +14,11 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@crivelo/ui/toggle-group";
 import { cn } from "@crivelo/ui/lib/utils";
 import type { DoseRow } from "@/engine/dosing";
-import type { BaseWater, IonKey, IonProfile, Recipe } from "@/engine/types";
-import { formatBrDate } from "../../concentrados/[concentrateId]/prep-content";
+import type { BaseWater, Recipe } from "@/engine/types";
+import {
+  formatBrDate,
+  prepHref,
+} from "../../concentrados/[concentrateId]/prep-content";
 import { shelfLife } from "../../concentrados/shelf-life";
 import { content } from "../../content";
 import {
@@ -30,16 +33,17 @@ import { SensoryPlane } from "../../sensory-plane";
 import { Num, Quantities } from "../../quantities";
 import { StepButton } from "../../step-button";
 import { TopBar } from "../../top-bar";
+import { AppLink } from "../../use-hash";
 import {
   WATER_MAX_ML,
   WATER_MIN_ML,
   WATER_PRESETS_ML,
   clampWaterMl,
   dropsUnit,
-  formatMgPerL,
   formatMl,
   formatWhole,
   isMissing,
+  recipeHrefs,
   rowNoteKind,
   stepWaterMl,
 } from "./format";
@@ -70,14 +74,6 @@ const SHELF_LIFE_DAYS_BY_ID = new Map(
 );
 
 /**
- * The ion sheet's rows (`docs/01-v1-plan.md` § Screens, S2): the plan's seven,
- * ALWAYS listed — a 0 is an answer ("no sodium in this jug"), a missing row is
- * a question. Citrate is no part of the seven and only appears when a salt
- * actually carries it.
- */
-const SHEET_IONS: IonKey[] = ["Ca", "Mg", "HCO3", "Na", "K", "Cl", "SO4"];
-
-/**
  * S2 · Receita — the counter screen, and the one the whole app exists for.
  *
  * A Client Component end to end, because every number on it is a function of
@@ -97,9 +93,21 @@ const SHEET_IONS: IonKey[] = ["Ca", "Mg", "HCO3", "Na", "K", "Cl", "SO4"];
  * counts. Doubling the water doubles every row and leaves "GH 94 · KH 49"
  * exactly where it was — if that line ever twitches when the volume changes,
  * that is a bug in the engine, not a rounding artefact to paper over here.
+ *
+ * **One screen for presets AND S6 recipes.** `customId` set means `recipe` was
+ * built from a saved recipe's doses (`../minha/as-recipe.ts`); only the links
+ * change — its screens are fragments of `/receitas/minha` — plus an edit
+ * control into the builder.
  */
-export function RecipeCounter({ recipe }: { recipe: Recipe }) {
+export function RecipeCounter({
+  recipe,
+  customId,
+}: {
+  recipe: Recipe;
+  customId?: string;
+}) {
   const { state, loaded } = useDeviceStore();
+  const hrefs = recipeHrefs(recipe.id, customId);
 
   const waterMl = clampWaterMl(state.water_ml);
   const owned = new Set(state.owned_concentrate_ids);
@@ -133,31 +141,41 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
     <>
       <TopBar
         title={recipe.name_pt}
-        // "com substituição" rides on the subtitle, not the <h1>: the title
-        // truncates at 390 px and the marker is the part that would go.
-        subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
-        backHref="/receitas"
-        // NO rightAction. The wireframe shows `⋯` there, but the only thing it
-        // would hold is "Salvar como minha receita", which sits under Modo
-        // preparo instead (RMP-264) — one item does not need a menu.
+        // "Com substituição" rides on the subtitle, not the <h1>: the title
+        // truncates at 390 px and the marker is the part that would go. The
+        // volume left the subtitle after Juliana's live test — the stepper
+        // already says it.
+        subtitle={substituted ? "Com substituição" : undefined}
+        backHref={hrefs.list}
+        rightAction={
+          hrefs.edit && (
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              // Same shape as the back control opposite, so the title stays
+              // centred (see TopBar § rightAction).
+              className="size-tap-min text-fg active:scale-[.94]"
+            >
+              <AppLink href={hrefs.edit} aria-label="Editar receita">
+                <Glyph name="pencil" className="size-5" />
+              </AppLink>
+            </Button>
+          )
+        }
       />
       <div className="flex flex-col gap-6 px-gutter pt-1 pb-8">
-        <div className="flex flex-col gap-1">
-          <p className="text-pretty text-body text-fg-2">{recipe.promise_pt}</p>
-          {/* The badge rides with the methods: both say what the water is
-              for. `loaded`-gated like the card's — before the store is read the
-              swaps are unknown, and a swap can remove the badge. */}
-          {(recipe.methods.length > 0 || espressoOk) && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {recipe.methods.length > 0 && (
-                <p className="text-body-sm text-fg-3">
-                  {recipe.methods.join(", ")}.
-                </p>
-              )}
-              {espressoOk && <EspressoBadge />}
-            </div>
-          )}
-        </div>
+        {/* An S6 recipe has no promise; the badge is `loaded`-gated like the
+            card's — before the store is read the swaps are unknown, and a swap
+            can remove it. */}
+        {(recipe.promise_pt || espressoOk) && (
+          <div className="flex flex-col items-start gap-1">
+            {recipe.promise_pt && (
+              <p className="text-pretty text-body text-fg-2">{recipe.promise_pt}</p>
+            )}
+            {espressoOk && <EspressoBadge />}
+          </div>
+        )}
 
         {/* Where the handoff's RecipeDetailScreen puts it: full width under
             the promise, the other presets as ghosts for context. */}
@@ -172,6 +190,8 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
               <li key={row.concentrate_id}>
                 <DoseRowCard
                   recipeId={recipe.id}
+                  origin={hrefs.self}
+                  swappable={!customId}
                   row={row}
                   have={haveConcentrate(row.concentrate_id)}
                   owned={owned}
@@ -183,31 +203,13 @@ export function RecipeCounter({ recipe }: { recipe: Recipe }) {
           </ul>
         </section>
 
-        <Summary
-          baseWater={baseWater}
-          gh={result.gh_caco3}
-          kh={result.kh_caco3}
-          ions={result.ions}
-          tds={result.tds_estimate}
-        />
+        <Summary gh={result.gh_caco3} kh={result.kh_caco3} />
 
         <RecipeWarnings warnings={result.warnings} />
 
-        <MixingOrder rows={result.rows} />
-
-        <div className="flex flex-col items-center gap-1">
-          <Button asChild size="lg" className="h-tap-min w-full text-body">
-            <Link href={`/receitas/${recipe.id}/preparo`}>Modo preparo</Link>
-          </Button>
-          {/* The wireframe's quiet second action: S6 seeded from this jug. */}
-          <Link
-            href={`/receitas/minha#base=${recipe.id}`}
-            scroll={false}
-            className="flex min-h-tap-min items-center px-2 text-body-sm font-semibold text-link"
-          >
-            Salvar como minha receita
-          </Link>
-        </div>
+        <Button asChild size="lg" className="h-tap-min w-full text-body">
+          <AppLink href={hrefs.preparo}>Modo de preparo</AppLink>
+        </Button>
       </div>
     </>
   );
@@ -328,18 +330,22 @@ function WaterStepper({
  *
  * Global, from the device store (`base_water_id`): what the student buys is a
  * property of their kitchen, not of a recipe, and S3 reads the same field.
+ *
+ * The question sits ABOVE a full-width chip: beside it, Juliana's question
+ * wrapped to two lines at 390 px and cut the water's name to "Destilada /…",
+ * which is the one thing the chip exists to say.
  */
 function BaseWaterPicker({ baseWater }: { baseWater: BaseWater }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-col gap-2">
       <span id="base-water-label" className="text-body-sm text-fg-2">
-        Água de partida
+        Qual água você tem disponível?
       </span>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger
           aria-describedby="base-water-label"
-          className="flex min-h-tap-min min-w-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong px-3.5 text-body-sm font-semibold text-fg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring"
+          className="flex min-h-tap-min w-full min-w-0 cursor-pointer items-center justify-between gap-1 rounded-full border border-border-strong px-3.5 text-body-sm font-semibold text-fg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring"
         >
           <span className="truncate">{baseWater.name_pt}</span>
           <Glyph name="chevron-down" className="size-4 shrink-0 text-fg-3" />
@@ -407,6 +413,8 @@ function BaseWaterPicker({ baseWater }: { baseWater: BaseWater }) {
  */
 function DoseRowCard({
   recipeId,
+  origin,
+  swappable,
   row,
   have,
   owned,
@@ -414,6 +422,13 @@ function DoseRowCard({
   warning,
 }: {
   recipeId: string;
+  /** This screen's href, so the prep screen can return here. */
+  origin: string;
+  /**
+   * Whether a missing row may offer one of Juliana's swaps. Not on an S6
+   * recipe: the device store keeps swaps keyed by preset id only.
+   */
+  swappable: boolean;
   row: DoseRow;
   /** The shelf, for the substitution offer. */
   owned: ReadonlySet<string>;
@@ -512,6 +527,8 @@ function DoseRowCard({
       )}
       <RowNote
         recipeId={recipeId}
+        origin={origin}
+        swappable={swappable}
         row={row}
         owned={owned}
         missing={missing}
@@ -566,6 +583,8 @@ function DoseRowCard({
  */
 function RowNote({
   recipeId,
+  origin,
+  swappable,
   row,
   owned,
   missing,
@@ -573,6 +592,8 @@ function RowNote({
   warning,
 }: {
   recipeId: string;
+  origin: string;
+  swappable: boolean;
   row: DoseRow;
   owned: ReadonlySet<string>;
   missing: boolean;
@@ -607,7 +628,8 @@ function RowNote({
   // two offers). The one exception to the band's single line: the note is the
   // whole reason to trust the swap, so it wraps rather than truncates. It is
   // Juliana's fixed text, so the height does not move with the volume.
-  const offer = kind === "missing" ? substitutionOffer(row.mineral_id, owned) : null;
+  const offer =
+    swappable && kind === "missing" ? substitutionOffer(row.mineral_id, owned) : null;
   if (offer) {
     return (
       <button
@@ -635,16 +657,7 @@ function RowNote({
   // No substitute on the shelf: the prep recipe is the way out.
   if (kind === "missing") {
     return (
-      <Link
-        href={`/concentrados/${row.concentrate_id}`}
-        className={cn(
-          shape,
-          "bg-warning-soft font-semibold text-warning-ink no-underline",
-        )}
-      >
-        <span className="flex-1 truncate">Preparar concentrado</span>
-        <Glyph name="chevron-right" className="size-4.5 shrink-0" />
-      </Link>
+      <PrepareConcentrateLink concentrateId={row.concentrate_id} origin={origin} />
     );
   }
 
@@ -666,7 +679,7 @@ function RowNote({
 
   // RMP-256: past its shelf life, the inventory row AND every recipe row using
   // the bottle carry the ⚠ — and the row still computes. Nothing above this
-  // reads `expired`: the drop count, the millilitres and *Modo preparo* are
+  // reads `expired`: the drop count, the millilitres and *Modo de preparo* are
   // exactly what they were. Same sentence as S5's row
   // (`app/concentrados/inventory.tsx` § OwnedStatus), so a student who checks
   // the shelf after reading this finds the words they just read.
@@ -755,144 +768,61 @@ function SwapNote({
 }
 
 /**
- * The ONE summary line: GH and KH as ppm CaCO3, with the individual ions a tap
- * away.
- *
- * ppm-of-salt is never shown anywhere in the app, and the ion figures stay
- * behind *Ver íons* because GH/KH is what SCA charts, test strips and Juliana's
- * own slides use. Both numbers are rounded: a student reads them against a test
- * strip, not a spreadsheet.
+ * The way out of a missing bottle: S4's prep recipe, remembering where the
+ * student was (`prepHref`), so finishing or backing out of the prep lands back
+ * here. Shared with S3, whose missing tiles offer the same thing.
  */
-function Summary({
-  baseWater,
-  gh,
-  kh,
-  ions,
-  tds,
+export function PrepareConcentrateLink({
+  concentrateId,
+  origin,
+  className,
 }: {
-  baseWater: BaseWater;
-  gh: number;
-  kh: number;
-  ions: IonProfile;
-  tds: number;
+  concentrateId: string;
+  /** The href of the screen rendering this link. */
+  origin: string;
+  className?: string;
 }) {
-  // A plain <div>, not a <section>: the summary has no heading of its own, and
-  // an unnamed landmark is noise to a screen reader.
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="font-mono text-data-md text-fg">
-          GH <Num>{formatWhole(gh)}</Num> · KH <Num>{formatWhole(kh)}</Num>
-        </p>
-        <Sheet>
-          <SheetTrigger className="-mr-2 flex min-h-tap-min cursor-pointer items-center gap-1 px-2 text-body-sm font-semibold text-link">
-            Ver íons
-            <Glyph name="chevron-right" className="size-4" />
-          </SheetTrigger>
-          <SheetContent
-            side="bottom"
-            closeLabel="Fechar"
-            className="mx-auto max-w-content gap-0 rounded-t-sheet bg-surface pb-8"
-          >
-            <SheetHeader className="gap-1 px-4 pb-2">
-              <SheetTitle className="text-h3 text-fg">
-                Íons na água pronta
-              </SheetTitle>
-              <SheetDescription className="text-body-sm text-fg-2">
-                Em mg/L do íon. Soma a água de partida e o que cada sal
-                adiciona, com os íons que vêm junto.
-              </SheetDescription>
-            </SheetHeader>
-            <dl className="px-4">
-              {[
-                ...SHEET_IONS,
-                ...((ions.citrate ?? 0) > 0 ? (["citrate"] as const) : []),
-              ].map((ion) => (
-                <div
-                  key={ion}
-                  className="flex items-baseline justify-between gap-4 border-b border-divider py-2.5 last:border-b-0"
-                >
-                  <dt className="font-mono text-data-sm text-fg">
-                    <IonLabel ion={ion} />
-                  </dt>
-                  <dd className="font-mono text-data-md text-fg">
-                    <Num>{formatMgPerL(ions[ion] ?? 0)}</Num>{" "}
-                    <span className="text-data-xs text-fg-3">mg/L</span>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <p className="px-4 pt-3 text-body-sm text-fg-2">
-              TDS estimado em{" "}
-              <span className="font-mono text-data-sm text-fg">
-                <Num>{formatWhole(tds)}</Num> mg/L
-              </span>
-              . É uma estimativa da soma dos íons acima. Não compare com um
-              medidor.
-              {/* RMP-261: a bottle's label lists only the five ions
-                  `base_waters` carries, so with one selected the Cl, SO4 and
-                  TDS figures above are the salts' alone. Destilada has
-                  nothing to leave out. */}
-              {Object.keys(baseWater.ions).length > 0 && (
-                <>
-                  {" "}O rótulo da água informa só Ca, Mg, HCO<Sub>3</Sub>, Na
-                  e K. Por isso Cl, SO<Sub>4</Sub> e o TDS deixam de fora o
-                  resto do que vem na garrafa.
-                </>
-              )}
-            </p>
-          </SheetContent>
-        </Sheet>
-      </div>
-      <p className="text-body-sm text-fg-3">
-        Dureza e alcalinidade em ppm de CaCO
-        <Sub>3</Sub>. Não mudam com a quantidade de água.
-      </p>
-    </div>
+    <Link
+      href={prepHref(concentrateId, origin)}
+      scroll={false}
+      className={cn(
+        "flex min-h-tap-min items-center gap-2 bg-warning-soft px-4 py-2.5 text-body-sm font-semibold text-warning-ink no-underline",
+        className,
+      )}
+    >
+      <span className="flex-1 truncate">Preparar concentrado</span>
+      <Glyph name="chevron-right" className="size-4.5 shrink-0" />
+    </Link>
   );
 }
 
 /**
- * The order the salts go into the jug: starting water first, bicarbonate last,
- * then shake.
- *
- * Fixed text at the bottom of the screen, never behind an info icon — it is the
- * step students get wrong, and a tap is one too many with a jug in one hand.
- * The sequence is `recipe.concentrate_ids`, which the importer already
- * guarantees is in Juliana's mixing order, so there is no sort here to disagree
- * with the engine's row order.
- *
- * NO quantities. The drop counts live in exactly one place on this screen; S3
- * (RMP-257) is the one that repeats them as tiles to tick off.
+ * The ONE summary line: hardness and alkalinity as ppm CaCO3, the words
+ * written out (Juliana's live test: students read "GH/KH" as jargon). Both
+ * rounded — a student reads them against a test strip, not a spreadsheet. The
+ * per-ion sheet left with the same test.
  */
-function MixingOrder({ rows }: { rows: DoseRow[] }) {
-  const steps = [
-    "Água de partida",
-    ...rows.map((row) => row.label_pt),
-    "Agite por 10 segundos",
-  ];
-
+function Summary({ gh, kh }: { gh: number; kh: number }) {
   return (
-    <section className="flex flex-col gap-2.5">
-      <h2 className="text-h3 font-semibold text-fg">Ordem de mistura</h2>
-      {/* An <ol>, so the order is carried by the markup and not only by the
-          numbers — and numbered rather than chained with arrows, because
-          U+2192 falls outside the latin woff2 subsets @salis/tokens loads and
-          would come back from a fallback font mid-line. */}
-      <ol className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {steps.map((step, index) => (
-          <li key={step} className="flex items-center gap-1.5">
-            <span className="grid size-5 shrink-0 place-items-center rounded-xs bg-brand-soft font-mono text-data-xs font-medium text-brand-soft-ink">
-              {index + 1}
-            </span>
-            <span className="font-mono text-data-sm text-fg">{step}</span>
-          </li>
-        ))}
-      </ol>
-      <p className="text-body-sm text-fg-2">
-        O bicarbonato entra sempre por último.
+    <div className="flex flex-col gap-1.5">
+      <p className="text-body text-fg">
+        Dureza{" "}
+        <span className="font-mono text-data-md">
+          <Num>{formatWhole(gh)}</Num>
+        </span>
+        <span aria-hidden className="px-1.5 text-fg-3">
+          ·
+        </span>
+        Alcalinidade{" "}
+        <span className="font-mono text-data-md">
+          <Num>{formatWhole(kh)}</Num>
+        </span>
       </p>
-    </section>
+      <p className="text-body-sm text-fg-3">
+        Dureza e alcalinidade não mudam com a quantidade de água.
+      </p>
+    </div>
   );
 }
 
@@ -945,45 +875,7 @@ function Vial({ have }: { have: boolean | null }) {
 }
 
 /**
- * A chemistry subscript, with the handoff's metrics (`Formula.jsx`).
- *
- * A real `<sub>`, never the Unicode subscript block: those glyphs are outside
- * the latin woff2 subsets `@salis/tokens` ships, so `CaCO₃` typed in Unicode
- * would render from whatever fallback the device has. The zero line-height is
- * what stops the subscript from growing the line box.
- */
-function Sub({ children }: { children: string }) {
-  return (
-    <sub className="text-[0.68em] leading-[0] align-[-0.28em]">{children}</sub>
-  );
-}
-
-/** An ion as the sheet prints it, with real subscripts where the ion has one. */
-function IonLabel({ ion }: { ion: IonKey }) {
-  switch (ion) {
-    case "HCO3":
-      return (
-        <>
-          HCO
-          <Sub>3</Sub>
-        </>
-      );
-    case "SO4":
-      return (
-        <>
-          SO
-          <Sub>4</Sub>
-        </>
-      );
-    case "citrate":
-      return <>citrato</>;
-    default:
-      return <>{ion}</>;
-  }
-}
-
-/**
- * The five glyphs this screen needs, from the handoff's Lucide subset.
+ * The glyphs this screen and S3 need, from the handoff's Lucide subset.
  *
  * Not added to `app/icons.tsx`: that map is the navigation frame's, shared with
  * screens other sub-issues own. Decorative in every use here — each control
@@ -998,6 +890,8 @@ function IonLabel({ ion }: { ion: IonKey }) {
 const GLYPH_PATHS = {
   "chevron-right": "m9 18 6-6-6-6",
   "chevron-down": "m6 9 6 6 6-6",
+  pencil:
+    "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4",
   "triangle-alert":
     "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
 } satisfies Record<string, string>;

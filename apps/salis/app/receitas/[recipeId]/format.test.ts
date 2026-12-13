@@ -4,7 +4,6 @@ import {
   WATER_MIN_ML,
   clampWaterMl,
   dropsUnit,
-  formatMgPerL,
   formatMl,
   formatWhole,
   isJugReady,
@@ -66,13 +65,6 @@ describe("stepWaterMl", () => {
   it("stops at the ends of the range", () => {
     expect(stepWaterMl(WATER_MIN_ML, -1)).toBe(WATER_MIN_ML);
     expect(stepWaterMl(WATER_MAX_ML, 1)).toBe(WATER_MAX_ML);
-  });
-});
-
-describe("formatMgPerL", () => {
-  it("shows at most one decimal", () => {
-    expect(formatMgPerL(8)).toBe("8");
-    expect(formatMgPerL(71.1379)).toBe("71,1");
   });
 });
 

@@ -2,13 +2,12 @@ import { notFound } from "next/navigation";
 import { content } from "../../content";
 import { Formula } from "../../formula";
 import { Num, Quantities } from "../../quantities";
-import { TopBar } from "../../top-bar";
+import { PrepStatus, PrepTopBar } from "./prep-status";
 import {
   formatGrams,
   formatWhole,
   parseSteps,
 } from "./prep-content";
-import { PrepStatus } from "./prep-status";
 
 /**
  * S4 · Concentrado — Juliana's fixed prep recipe for one bottle.
@@ -60,11 +59,7 @@ export default async function ConcentradoPage({
 
   return (
     <>
-      <TopBar
-        title="Preparar concentrado"
-        subtitle={concentrate.label_pt}
-        backHref="/concentrados"
-      />
+      <PrepTopBar subtitle={concentrate.label_pt} />
       <div className="flex flex-col gap-6 px-gutter pt-2 pb-8">
         <section className="flex flex-col gap-1.5">
           <Formula
