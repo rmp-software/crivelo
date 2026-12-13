@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
@@ -10,6 +9,7 @@ import { content } from "../../../content";
 import { baseWaterOf, useDeviceStore } from "../../../device-store";
 import { Num, Quantities } from "../../../quantities";
 import { TopBar } from "../../../top-bar";
+import { AppLink } from "../../../use-hash";
 import {
   clampWaterMl,
   dropsUnit,
@@ -17,7 +17,9 @@ import {
   formatWhole,
   isJugReady,
   isMissing,
+  recipeHrefs,
 } from "../format";
+import { PrepareConcentrateLink } from "../recipe-counter";
 import { recipeAsChosen } from "../substitution";
 import { rowWarningText } from "../warnings";
 
@@ -30,7 +32,7 @@ const MINERAL_NAME_BY_ID = new Map(
 );
 
 /**
- * S3 · Modo preparo — the counter mode.
+ * S3 · Modo de preparo — the counter mode.
  *
  * One job: get the student through the jug without looking away. Each row of
  * S2 becomes a tile big enough to hit with a wet thumb, it ticks when it is
@@ -74,8 +76,16 @@ const MINERAL_NAME_BY_ID = new Map(
  * either made or it is not — so persisting it would buy nothing and cost a
  * migration surface in the one module that must never hold junk.
  */
-export function PrepMode({ recipe }: { recipe: Recipe }) {
+export function PrepMode({
+  recipe,
+  customId,
+}: {
+  recipe: Recipe;
+  /** Set for an S6 recipe: its screens are fragments of `/receitas/minha`. */
+  customId?: string;
+}) {
   const { state, loaded } = useDeviceStore();
+  const hrefs = recipeHrefs(recipe.id, customId);
   useScreenWakeLock();
 
   const waterMl = clampWaterMl(state.water_ml);
@@ -115,8 +125,8 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
         // The wireframe draws this control as ✕; it is a chevron here because
         // `TopBar` owns the back control's shape and every pushed screen in the
         // app uses the same one. It goes back to S2 rather than to the list:
-        // leaving modo preparo lands on the recipe it was entered from.
-        backHref={`/receitas/${recipe.id}`}
+        // leaving modo de preparo lands on the recipe it was entered from.
+        backHref={hrefs.self}
       />
       <div className="flex flex-col gap-4 px-gutter pt-1 pb-8">
         {/* Which water this jug assumes (RMP-261) — the first step of the
@@ -131,17 +141,31 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
         </p>
 
         <ol className="flex flex-col gap-3">
-          {result.rows.map((row) => (
-            <li key={row.concentrate_id}>
-              <DoseTile
-                row={row}
-                have={haveConcentrate(row.concentrate_id)}
-                done={ticked.includes(row.concentrate_id)}
-                onToggle={() => toggle(row.concentrate_id)}
-                warning={rowWarningText(result.warnings, row.concentrate_id)}
-              />
-            </li>
-          ))}
+          {result.rows.map((row) => {
+            const have = haveConcentrate(row.concentrate_id);
+            const done = ticked.includes(row.concentrate_id);
+            return (
+              <li key={row.concentrate_id} className="flex flex-col gap-1.5">
+                <DoseTile
+                  row={row}
+                  have={have}
+                  done={done}
+                  onToggle={() => toggle(row.concentrate_id)}
+                  warning={rowWarningText(result.warnings, row.concentrate_id)}
+                />
+                {/* S2's way out of a missing bottle, returning here. Beside
+                    the tile, not in it: the tile is a <button>, and a link
+                    inside a button is invalid HTML. */}
+                {isMissing(have, row.covered_by_base) && !done && (
+                  <PrepareConcentrateLink
+                    concentrateId={row.concentrate_id}
+                    origin={hrefs.preparo}
+                    className="rounded-lg"
+                  />
+                )}
+              </li>
+            );
+          })}
         </ol>
 
         {/* The last step, and the one the screen ends on. It is always on
@@ -160,20 +184,9 @@ export function PrepMode({ recipe }: { recipe: Recipe }) {
           Agite 10 s. Pronto para usar.
         </p>
 
-        <div className="flex flex-col items-center gap-1">
-          <Button asChild size="lg" className="h-tap-min w-full text-body">
-            <Link href={`/receitas/${recipe.id}`}>Concluir</Link>
-          </Button>
-          {/* docs/01 journey step 7, "Água pronta": the link for advanced
-              users, into S6 seeded from this recipe (RMP-264). */}
-          <Link
-            href={`/receitas/minha#base=${recipe.id}`}
-            scroll={false}
-            className="flex min-h-tap-min items-center px-2 text-body-sm font-semibold text-link"
-          >
-            Salvar como minha receita
-          </Link>
-        </div>
+        <Button asChild size="lg" className="h-tap-min w-full text-body">
+          <AppLink href={hrefs.self}>Concluir</AppLink>
+        </Button>
       </div>
     </>
   );
@@ -446,7 +459,7 @@ function Check({ done }: { done: boolean }) {
 }
 
 /**
- * Keep the screen on while modo preparo is open, if the platform lets us.
+ * Keep the screen on while modo de preparo is open, if the platform lets us.
  *
  * `navigator.wakeLock` is the native API — no dependency, nothing to ship. It
  * is also absent or refused in more situations than it is granted: an

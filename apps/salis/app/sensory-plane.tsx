@@ -101,26 +101,15 @@ export function SensoryPlane({
           </linearGradient>
         </defs>
 
+        {/* The SCA zone's reach (see `scaZoneOutline`), in the quiet teal
+            wash. Unlabelled: Juliana's live test removed the "SCA" text. */}
         {!thumb && (
-          <>
-            {/* The SCA zone's reach (see `scaZoneOutline`), in the quiet teal
-                wash. Named in its own bottom-left corner, which is always
-                inside it: x −1 at GH 50. */}
-            <polygon
-              points={scaZoneOutline()
-                .map((p) => `${p.x},${-p.y}`)
-                .join(" ")}
-              className="fill-brand-soft"
-            />
-            <text
-              x={-0.96}
-              y={0.34}
-              fontSize={0.065}
-              className="fill-brand font-mono font-semibold uppercase tracking-wider"
-            >
-              SCA
-            </text>
-          </>
+          <polygon
+            points={scaZoneOutline()
+              .map((p) => `${p.x},${-p.y}`)
+              .join(" ")}
+            className="fill-brand-soft"
+          />
         )}
 
         <g className="stroke-plane-grid" strokeWidth={thumb ? 0.025 : 0.01}>

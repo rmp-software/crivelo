@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "./use-hash";
 import type { ReactNode } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
@@ -67,7 +67,9 @@ export const titleFocus = "outline-none";
  * as often as from inside the app, and in those cases there is no history entry
  * to pop — so the destination has to be named rather than popped. It is the
  * owning tab, EXCEPT for a screen pushed from another pushed screen, which
- * returns to its parent (S3 modo preparo → S2 the recipe).
+ * returns to its parent (S3 modo de preparo → S2 the recipe; S4 → the screen
+ * named in its `#de=` fragment). It is an `AppLink`, so a back target on the
+ * same document (S6's `#edit=` → `#id=`) still switches the screen.
  */
 export function TopBar({
   title,
@@ -117,10 +119,10 @@ export function TopBar({
           // link blue and underlines it on hover. Same press scale as above.
           className="h-tap-min justify-self-start gap-0.5 px-1.5 text-body font-normal text-fg no-underline active:scale-[.94]"
         >
-          <Link href={backHref}>
+          <AppLink href={backHref}>
             <Icon name="chevron-left" size={22} />
             {backLabel}
-          </Link>
+          </AppLink>
         </Button>
         <div className="flex min-w-0 flex-col items-center">
           <h1
@@ -156,9 +158,9 @@ export function TopBar({
           // scale steps (95 would be nearest-step rounding).
           className="size-tap-min text-fg active:scale-[.94]"
         >
-          <Link href={backHref} aria-label="Voltar">
+          <AppLink href={backHref} aria-label="Voltar">
             <Icon name="chevron-left" size={22} />
-          </Link>
+          </AppLink>
         </Button>
         <div className="flex min-w-0 flex-1 flex-col items-center">
           {/* 17px/22px: the handoff's compact-bar title size, off the named
