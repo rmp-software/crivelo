@@ -7,7 +7,7 @@ rather than overriding its accent, because the brand differs at Tier 1, not Tier
 | --- | --- | --- |
 | Neutrals | warm (espresso / crema) | cool slate with a teal cast |
 | Brand | espresso ink, per-app accent | deep teal `--teal-700` (brand *and* commit colour) |
-| Dark theme | none | full `[data-theme="dark"]` semantic swap |
+| Dark theme | none | full semantic swap, following the OS (`prefers-color-scheme: dark`) |
 | Type | Bricolage / Instrument Serif / Geist / Geist Mono | Source Sans 3 + IBM Plex Mono |
 | Radii | 6 / 10 / 18 / 28 | 4 / 6 / 10 / 14 / 20 / 24 ("modest, precise") |
 

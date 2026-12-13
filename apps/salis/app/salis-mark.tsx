@@ -12,7 +12,7 @@
  * `apps/crivelo-web/components/brand/CoaMark.tsx` — the house pattern for an
  * inline brand mark. The asset's literal `#0F5452` is `--teal-700`, i.e.
  * `--mark-ink`, so `text-mark-ink` reproduces it in the light theme AND flips it
- * to the legible `--teal-300` under `[data-theme="dark"]`, which a hardcoded
+ * to the legible `--teal-300` in the dark theme (OS dark mode), which a hardcoded
  * hex (or an `<img>` of the asset) could not do.
  *
  * `px` is the mark's HEIGHT; the width follows the 32:43 viewBox. Sizing by

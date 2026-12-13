@@ -67,7 +67,7 @@ export const salisPwa: PwaConfig = {
    * Picked as the brand teal, not a `--bg` neutral, because `theme_color` has to
    * serve two consumers at once and only one of them is themeable:
    *  - it tints the installed app's OS chrome (Android title bar / task
-   *    switcher), which is static — it cannot follow `[data-theme]`;
+   *    switcher), which is static — it cannot follow the dark theme;
    *  - `renderIcon` paints it as the icon-tile field, and the brand's own
    *    `assets/app-icon.svg` is `#0F5452` with the white drop. A `--bg` value
    *    would make the tile a near-white square with a white glyph on it.
@@ -77,9 +77,10 @@ export const salisPwa: PwaConfig = {
    */
   themeColor: "#0F5452",
   // The splash field BEHIND the icon while the app launches. `--bg` in light
-  // (--slate-25), the theme Salis ships in today: dark is defined in
-  // @salis/tokens but nothing sets [data-theme="dark"] yet, so light is what a
-  // student sees. Revisit together with the dark-theme toggle.
+  // (--slate-25). The manifest is static and cannot follow the OS dark theme,
+  // so a dark-mode phone sees a light splash for a moment before the page
+  // paints dark. ponytail: accepted; a per-scheme splash needs media-query
+  // apple-touch-startup-image links if it ever bothers anyone.
   backgroundColor: "#f6f9f9",
   mark: ({ size, color }) => <SalisDrop size={size} color={color} />,
   // White drop on the teal tile — `assets/salis-mark-drop-white.svg`, which is
