@@ -29,12 +29,12 @@ import {
   SheetTitle,
 } from "@crivelo/ui/sheet";
 import { cn } from "@crivelo/ui/lib/utils";
+import { ThemeControl } from "@crivelo/ui/theme";
 import { CriveloLockup } from "../brand";
 import { Icon } from "../coa/icons";
 import { Link } from "../../i18n/navigation";
 import { NAV_ITEMS } from "./nav";
 import { LangToggle } from "./LangToggle";
-import { ThemeControl } from "./ThemeControl";
 
 /** Section caption ("THE HOUSE" / "LANGUAGE" / "APPEARANCE"). */
 const CAP =
@@ -57,6 +57,7 @@ export function NavSheet({
 }) {
   const t = useTranslations("Shell");
   const tNav = useTranslations("Nav");
+  const tAppearance = useTranslations("Appearance");
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
@@ -226,7 +227,14 @@ export function NavSheet({
           </div>
           <div>
             <div className={cn(CAP, "mb-2.5")}>{t("appearance")}</div>
-            <ThemeControl />
+            <ThemeControl
+              ariaLabel={t("appearance")}
+              labels={{
+                light: tAppearance("light"),
+                dark: tAppearance("dark"),
+                system: tAppearance("system"),
+              }}
+            />
           </div>
         </div>
       </SheetContent>

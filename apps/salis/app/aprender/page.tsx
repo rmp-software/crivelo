@@ -4,6 +4,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@crivelo/ui/accordion";
+import { ThemeControl } from "@crivelo/ui/theme";
 import { content } from "../content";
 import { SensoryPlane } from "../sensory-plane";
 import { TopBar } from "../top-bar";
@@ -62,6 +63,19 @@ export default function AprenderPage() {
           ))}
         </Accordion>
         <ContactLinks contacts={content.contacts} />
+        {/* Heading styled like ContactLinks' "Contato". The control's segments
+            are raised to the --tap-min floor; the active pill's text follows
+            --fg-inverse because dark mode inverts the brand to a light teal. */}
+        <section aria-labelledby="aparencia" className="flex flex-col gap-3">
+          <h2 id="aparencia" className="text-h3 font-semibold text-fg">
+            Aparência
+          </h2>
+          <ThemeControl
+            ariaLabel="Aparência"
+            labels={{ light: "Claro", dark: "Escuro", system: "Sistema" }}
+            itemClassName="min-h-tap-min data-[state=on]:text-fg-inverse data-[state=on]:hover:text-fg-inverse"
+          />
+        </section>
       </div>
     </>
   );

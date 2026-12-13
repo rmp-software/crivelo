@@ -40,6 +40,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     /* ---------- Color: raw scales ---------- */
     /* Teal — primary brand. 700 is "Salis teal". */
     --teal-50: #eef7f6;
@@ -267,79 +268,80 @@
   }
 
   /* ---------- Dark theme ----------
-   * Follows the OS setting (prefers-color-scheme): only the semantic layer
-   * swaps, never the raw scales. Note the brand INVERTS to a light teal
+   * Keyed on `<html data-theme="dark">`, which `@crivelo/ui/theme` always sets to
+   * the RESOLVED theme (the student's Claro / Escuro choice, or the OS setting
+   * under Sistema) — so this is the one copy of the dark palette, with no
+   * `prefers-color-scheme` duplicate. Only the semantic layer swaps, never the
+   * raw scales. Note the brand INVERTS to a light teal
    * (--teal-300) so it stays legible on near-black, which is why
    * `--fg-inverse` flips to near-black here — primary buttons are light-on-dark
    * in this theme. */
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --bg: var(--slate-950);
-      --bg-2: #071012;
-      --bg-3: var(--slate-800);
-      --bg-inverse: var(--slate-25);
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: var(--slate-950);
+    --bg-2: #071012;
+    --bg-3: var(--slate-800);
+    --bg-inverse: var(--slate-25);
 
-      --surface: var(--slate-900);
-      --surface-raised: var(--slate-800);
-      --surface-sunken: #071012;
-      --surface-tint: #0c2726;
+    --surface: var(--slate-900);
+    --surface-raised: var(--slate-800);
+    --surface-sunken: #071012;
+    --surface-tint: #0c2726;
 
-      --fg: #e8eff0;
-      --fg-2: var(--slate-300);
-      --fg-3: var(--slate-400);
-      --fg-4: var(--slate-600);
-      --fg-muted: var(--slate-400);
-      --fg-inverse: var(--slate-950);
+    --fg: #e8eff0;
+    --fg-2: var(--slate-300);
+    --fg-3: var(--slate-400);
+    --fg-4: var(--slate-600);
+    --fg-muted: var(--slate-400);
+    --fg-inverse: var(--slate-950);
 
-      --border: #1f2d30;
-      --border-strong: var(--slate-700);
-      --border-emphasis: #e8eff0;
-      --divider: #1a272a;
+    --border: #1f2d30;
+    --border-strong: var(--slate-700);
+    --border-emphasis: #e8eff0;
+    --divider: #1a272a;
 
-      --brand: var(--teal-300);
-      --brand-hover: var(--teal-200);
-      --brand-press: var(--teal-100);
-      --brand-soft: #0c2726;
-      --brand-soft-ink: var(--teal-200);
+    --brand: var(--teal-300);
+    --brand-hover: var(--teal-200);
+    --brand-press: var(--teal-100);
+    --brand-soft: #0c2726;
+    --brand-soft-ink: var(--teal-200);
 
-      /* `--mineral*` / `--link` follow `--brand*` via their aliases above. */
-      --focus-ring: var(--teal-300);
+    /* `--mineral*` / `--link` follow `--brand*` via their aliases above. */
+    --focus-ring: var(--teal-300);
 
-      --bright: var(--blue-300);
-      --bright-soft: #0f2440;
-      --bright-ink: var(--blue-200);
+    --bright: var(--blue-300);
+    --bright-soft: #0f2440;
+    --bright-ink: var(--blue-200);
 
-      --sweet: var(--honey-300);
-      --sweet-soft: #2a1f0e;
-      --sweet-ink: var(--honey-200);
+    --sweet: var(--honey-300);
+    --sweet-soft: #2a1f0e;
+    --sweet-ink: var(--honey-200);
 
-      --success: var(--green-300);
-      --success-soft: #0f2a18;
-      --success-ink: var(--green-300);
-      --warning: var(--orange-300);
-      --warning-soft: #2e1a0d;
-      --warning-ink: var(--orange-300);
-      --danger: var(--red-300);
-      --danger-soft: #2e1213;
-      --danger-hover: var(--red-100);
-      --danger-ink: var(--red-300);
+    --success: var(--green-300);
+    --success-soft: #0f2a18;
+    --success-ink: var(--green-300);
+    --warning: var(--orange-300);
+    --warning-soft: #2e1a0d;
+    --warning-ink: var(--orange-300);
+    --danger: var(--red-300);
+    --danger-soft: #2e1213;
+    --danger-hover: var(--red-100);
+    --danger-ink: var(--red-300);
 
-      --axis-sweet: var(--honey-300);
-      --axis-bright: var(--blue-300);
-      --axis-lighter: var(--teal-200);
-      --axis-stronger: var(--teal-600);
-      --plane-bg: var(--slate-900);
-      --plane-grid: #1f2d30;
-      --plane-axis: var(--slate-600);
-      --plane-marker: var(--teal-200);
+    --axis-sweet: var(--honey-300);
+    --axis-bright: var(--blue-300);
+    --axis-lighter: var(--teal-200);
+    --axis-stronger: var(--teal-600);
+    --plane-bg: var(--slate-900);
+    --plane-grid: #1f2d30;
+    --plane-axis: var(--slate-600);
+    --plane-marker: var(--teal-200);
 
-      --mark-ink: var(--teal-300);
-      --mark-water: var(--blue-300);
-      --mark-grain: var(--blue-300);
+    --mark-ink: var(--teal-300);
+    --mark-water: var(--blue-300);
+    --mark-grain: var(--blue-300);
 
-      --scrim: rgba(0, 0, 0, 0.6);
-    }
+    --scrim: rgba(0, 0, 0, 0.6);
   }
 
   /* ---------- Element defaults ---------- */
