@@ -7,6 +7,7 @@ linear_project_id: 2174444f-c5b2-4b22-ae0c-3f9a3c527684   # Salis project (NOT t
 linear_parent_issue: RMP-246
 feature_branch: feature/salis-v1
 design_link: https://claude.ai/code/artifact/12e7b5fe-e36f-46ef-ab1e-2497aa1fd02d
+preparo_design_link: https://claude.ai/artifact/MJ5fz1BpLSA6ujz3TUPcWp   # S3 Modo de preparo redesign wireframes (2026-12)
 design_handoff_local: apps/salis/.design/   # gitignored — NOT committed; pull from the design system's live link
 ---
 

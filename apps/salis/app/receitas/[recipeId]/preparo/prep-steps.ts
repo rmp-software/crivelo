@@ -1,0 +1,132 @@
+/**
+ * S3's checklist state, pure — so the node test environment can assert it
+ * without a renderer (`vitest.config.ts` is node-only).
+ *
+ * The steps are the jug in mixing order: the starting water, every concentrate
+ * row that doses something (engine order, which is Juliana's), then the shake.
+ * A row the base water already covers ("Já presente", RMP-261) is NOT a step:
+ * nothing to pour, nothing to tick, never current, not counted in "2 de 4". It
+ * still renders in its place so the order reads complete.
+ *
+ * The progress counts water + concentrates ("0 de 4"); the shake is the final
+ * confirmation ("Pronto") rather than a dose, so it is not a segment.
+ */
+
+export const WATER = "water";
+export const SHAKE = "shake";
+
+export interface PrepProgress {
+  readonly done: readonly string[];
+  /** Steps passed over with "Pular por agora" — they stay in place, tagged "Falta". */
+  readonly skipped: readonly string[];
+  /** The shake was confirmed with "Pronto" (or "Concluir agora" was used). */
+  readonly finished: boolean;
+}
+
+export const NO_PROGRESS: PrepProgress = { done: [], skipped: [], finished: false };
+
+export type PrepAction =
+  | { type: "toggle"; id: string }
+  | { type: "dose" }
+  | { type: "skip" }
+  | { type: "finishAll" };
+
+/** The countable steps: the water, then every row that doses something. */
+export function doseStepIds(
+  rows: readonly { concentrate_id: string; covered_by_base: boolean }[],
+): string[] {
+  return [
+    WATER,
+    ...rows.filter((row) => !row.covered_by_base).map((row) => row.concentrate_id),
+  ];
+}
+
+export interface PrepView {
+  /** The step to do now, `SHAKE` once every dose is ticked or skipped, `null` when finished. */
+  current: string | null;
+  doneCount: number;
+  total: number;
+  /** Skipped and still not dosed. */
+  skippedOpen: number;
+  /** "Água pronta": finished with nothing left out. */
+  ready: boolean;
+  /** "Água incompleta": at the end with a skipped concentrate still undosed. */
+  incomplete: boolean;
+}
+
+/**
+ * Everything the screen derives from the progress. Ids outside `stepIds` are
+ * ignored: the rows can change under the progress (ownership hydrating swaps a
+ * substitution in), and a stale id must not count.
+ */
+export function prepView(stepIds: readonly string[], progress: PrepProgress): PrepView {
+  const isDone = (id: string) => progress.done.includes(id);
+  const current = progress.finished
+    ? null
+    : (stepIds.find((id) => !isDone(id) && !progress.skipped.includes(id)) ?? SHAKE);
+  const skippedOpen = stepIds.filter(
+    (id) => progress.skipped.includes(id) && !isDone(id),
+  ).length;
+  const atEnd = current === SHAKE || current === null;
+  return {
+    current,
+    doneCount: stepIds.filter(isDone).length,
+    total: stepIds.length,
+    skippedOpen,
+    ready: progress.finished && skippedOpen === 0,
+    incomplete: atEnd && skippedOpen > 0,
+  };
+}
+
+export function prepReducer(
+  stepIds: readonly string[],
+  progress: PrepProgress,
+  action: PrepAction,
+): PrepProgress {
+  switch (action.type) {
+    // Tap a row: tick or untick it. Any change reopens a finished jug.
+    case "toggle": {
+      // The shake can only be confirmed once it is current — never ahead of
+      // the doses, or "Água pronta" would show over an undosed jug.
+      if (action.id === SHAKE) {
+        if (progress.finished) return { ...progress, finished: false };
+        return prepView(stepIds, progress).current === SHAKE
+          ? { ...progress, finished: true }
+          : progress;
+      }
+      const done = progress.done.includes(action.id)
+        ? progress.done.filter((id) => id !== action.id)
+        : [...progress.done, action.id];
+      return {
+        done,
+        skipped: progress.skipped.filter((id) => id !== action.id),
+        finished: false,
+      };
+    }
+    // "Marcar como dosado" / "Pronto" — never disabled, so never a dead tap.
+    case "dose": {
+      const { current } = prepView(stepIds, progress);
+      if (current === null) return progress;
+      if (current === SHAKE) return { ...progress, finished: true };
+      return { ...progress, done: [...progress.done, current] };
+    }
+    case "skip": {
+      const { current } = prepView(stepIds, progress);
+      if (current === null || current === SHAKE) return progress;
+      return { ...progress, skipped: [...progress.skipped, current] };
+    }
+    // "Concluir agora": the power user who already dosed everything.
+    case "finishAll":
+      return { done: [...stepIds], skipped: [], finished: true };
+  }
+}
+
+/**
+ * `"KHCO3 30.000"` → formula `KHCO3`, strength `30.000`. The current step shows
+ * the stock strength small beside the formula; the other rows drop it. A label
+ * without a trailing number comes back whole.
+ */
+export function splitBottleLabel(label: string): { formula: string; strength: string } {
+  const match = /^(.*\S)\s+(\d[\d.,]*)$/.exec(label);
+  return match ? { formula: match[1], strength: match[2] } : { formula: label, strength: "" };
+}
