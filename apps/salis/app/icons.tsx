@@ -36,6 +36,8 @@ const PATHS = {
     </>
   ),
   "chevron-left": <path d="m15 18-6-6 6-6" />,
+  // Onboarding's close control ("Pular").
+  x: <path d="M18 6 6 18M6 6l12 12" />,
   // S6's dose steppers and base picker (RMP-264) — the same Lucide paths S2
   // draws through its local `Glyph`.
   "chevron-down": <path d="m6 9 6 6 6-6" />,

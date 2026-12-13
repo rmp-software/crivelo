@@ -11,7 +11,7 @@ import { content } from "./content";
  * v1 has no backend: Juliana's content is a committed module (see `content.ts`)
  * and everything the *user* decides lives here, in one `localStorage` key. This
  * module is the single seam the Phase 2 screens write through (S0 onboarding
- * sets `drops_per_ml` and the first inventory; S5 toggles ownership), so the
+ * sets the first inventory; S5 toggles ownership), so the
  * rules live in ONE place:
  *
  *  - **One state, many consumers.** The state is a module-level object read
@@ -34,9 +34,7 @@ import { content } from "./content";
  *    it is the only door in: nothing exported here writes storage directly, so
  *    every persisted byte has passed through it. Corrupt JSON, a hand-edited
  *    value, a concentrate id a later content import renamed, or a screen
- *    passing a bad value is dropped. A `drops_per_ml` of `0` or `NaN` would
- *    poison every drop count on screen — the hero number of the whole app — so
- *    it falls back to the content default.
+ *    passing a bad value is dropped.
  *  - **Ownership and prep date cannot diverge.** The gate enforces the pairing
  *    invariant `id ∈ owned_concentrate_ids ⟺ id ∈ prepared_on`, not just each
  *    field's own shape: a prep date is dropped unless the concentrate survives
@@ -54,7 +52,7 @@ import { content } from "./content";
  *    every action returns `false` when the state did not reach storage, so a
  *    screen can say "Não foi possível salvar." instead of showing a change that
  *    the next refresh reverts.
- *  - **Content owns the defaults.** `drops_per_ml` starts at
+ *  - **Content owns the defaults.** `drops_per_ml` is
  *    `guards.default_drops_per_ml` from her sheet, never a hardcoded 20.
  */
 
@@ -84,7 +82,13 @@ export interface DeviceState {
    * (`YYYY-MM-DD`), keyed by concentrate id. Feeds the shelf-life warning.
    */
   prepared_on: Record<string, string>;
-  /** This device's dropper calibration — drops per mL. */
+  /**
+   * Drops per mL. NOT user state any more: v1 fixes the dropper at the course's
+   * standard (`guards.default_drops_per_ml`, 20 gotas/mL) and the gate pins it
+   * there, whatever a pre-feedback build stored. Kept on the state so every
+   * consumer reads the dropper from one place; the engine's `drops_per_ml`
+   * parameter stays the formula's knob, and nothing user-facing sets it.
+   */
   drops_per_ml: number;
   /** The last water volume the user dosed for, in mL. */
   water_ml: number;
@@ -294,7 +298,11 @@ export function sanitizeDeviceState(raw: unknown): DeviceState {
     custom_recipes: sanitizeCustomRecipes(r.custom_recipes),
     owned_concentrate_ids: owned,
     prepared_on,
-    drops_per_ml: positiveOr(r.drops_per_ml, defaults.drops_per_ml),
+    // Pinned, not read: v1 has no calibration, so a value a pre-feedback build
+    // stored (the old onboarding stepper, 10–40) must not keep dividing every
+    // drop count. Every other stored field is untouched — no schema bump, the
+    // shape is unchanged and an older cached build reads this blob as before.
+    drops_per_ml: defaults.drops_per_ml,
     water_ml: positiveOr(r.water_ml, defaults.water_ml),
     onboarding_done: r.onboarding_done === true,
     substitutions,
@@ -401,8 +409,8 @@ export function readDeviceState(): DeviceState {
 /**
  * Persist an already-sanitised state. Module-private on purpose: {@link commit}
  * is the only caller, and it sanitises first. An exported raw write would
- * type-check `{ ...state, drops_per_ml: 0 }` straight onto the device and divide
- * a zero into every drop count — exactly what this module exists to prevent.
+ * type-check `{ ...state, water_ml: NaN }` straight onto the device and put a
+ * `NaN` in every drop count — exactly what this module exists to prevent.
  *
  * Returns whether the state actually reached storage. `false` means this session
  * is in-memory only: the screen has the change, a refresh will not.
@@ -579,11 +587,6 @@ export function markPrepared(id: string, isoDate: string = todayIso()): boolean 
   }));
 }
 
-/** This device's dropper calibration, in drops per mL (S0). */
-export function setCalibration(dropsPerMl: number): boolean {
-  return commit(() => ({ drops_per_ml: dropsPerMl }));
-}
-
 /** The water volume the user is dosing for, in mL (S1/S2). */
 export function setWaterMl(ml: number): boolean {
   return commit(() => ({ water_ml: ml }));
@@ -635,7 +638,7 @@ export function completeOnboarding(): boolean {
 
 /**
  * Low-level escape hatch for a patch the named actions do not cover (S0 writes
- * calibration + inventory + `onboarding_done` as one step). Prefer an action.
+ * inventory + `onboarding_done` as one step). Prefer an action.
  */
 export function updateDeviceState(patch: Partial<DeviceState>): boolean {
   return commit(() => patch);

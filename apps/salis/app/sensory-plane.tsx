@@ -233,7 +233,7 @@ function AxisWords() {
       <text x={-0.97} y={0.12} className={cn(word, "fill-sweet-ink")}>
         Doce
       </text>
-      <text x={0.97} y={0.12} textAnchor="end" className={cn(word, "fill-mineral-soft-ink")}>
+      <text x={0.97} y={0.12} textAnchor="end" className={cn(word, "fill-bright-ink")}>
         Brilhante
       </text>
     </g>

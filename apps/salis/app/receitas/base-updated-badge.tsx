@@ -5,15 +5,16 @@ import { Badge } from "@crivelo/ui/badge";
  * Juliana changed the preset a student's recipe was copied from.
  *
  * The EspressoBadge's shape (radius-xs, 12/16 600, `tracking-[0.01em]`, the
- * handoff Badge's value) in MINERAL BLUE: `packages/salis-tokens/CLAUDE.md`
- * gives mineral to informational accents, honey belongs to the sweet end of
- * the plane, and this is news, not a warning — so not warning orange either.
+ * handoff Badge's value) in the BRIGHT data blue: `packages/salis-tokens/CLAUDE.md`
+ * gives `--bright*` to informational badges (interactive is teal, so a teal
+ * badge would read as tappable), honey belongs to the sweet end of the plane,
+ * and this is news, not a warning — so not warning orange either.
  */
 export function BaseUpdatedBadge() {
   return (
     <Badge
       variant="ghost"
-      className="rounded-xs bg-mineral-soft text-caption font-semibold tracking-[0.01em] text-mineral-soft-ink"
+      className="rounded-xs bg-bright-soft text-caption font-semibold tracking-[0.01em] text-bright-ink"
     >
       base atualizada
     </Badge>

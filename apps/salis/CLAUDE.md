@@ -50,7 +50,9 @@ gotas = (C_alvo − C_base) [mg/L] × V [L] / y [mg de íon por gota]
 y     = (m_sal [g] × f_íon × 1000 / V_conc [mL]) × v_gota [mL]
 ```
 
-Defaults: `v_gota = 0.05 mL` (20 gotas/mL), overridable per device. Round to the
+Defaults: `v_gota = 0.05 mL` (20 gotas/mL), **fixed in v1** — no calibration
+screen, no user control; the engine keeps `drops_per_ml` as the formula's knob
+and reads it from `guards.default_drops_per_ml`. Round to the
 nearest whole drop; <3 drops → show mL first; >60 drops → show mL first and flag.
 
 GH (as CaCO₃) = Ca × 2.497 + Mg × 4.118. KH (as CaCO₃) = HCO₃ × 0.820.
@@ -58,14 +60,17 @@ GH (as CaCO₃) = Ca × 2.497 + Mg × 4.118. KH (as CaCO₃) = HCO₃ × 0.820.
 Plane: `x = clamp((0.5 − KH/GH)/0.35 − Na/80 + 0.3·(CaShare − 0.5), −1, 1)`,
 `y = clamp((GH − 80)/80, −1, 1)`.
 
-## Two open questions block the engine's numeric tests
+## Open questions for the engine's numeric tests
 
 1. **Is Juliana's "30.000 ppm" concentrate ppm of the ion or of the salt?** Same
    bottle, 1.6× different drop counts. Mitigated by design: a concentrate stores
    `m_sal`, `V_conc` and the mineral, and derives the rest — so the answer
    changes test fixtures, never code.
-2. **Does the course standardise a dropper?** If yes, hardcode `v_gota`; if no,
-   keep the onboarding calibration screen.
+2. ~~**Does the course standardise a dropper?**~~ **Answered (Dec 2026 live
+   test with Juliana): the course standardises 20 gotas/mL for v1.** The
+   onboarding calibration step and `setCalibration` are gone; the device store
+   pins `drops_per_ml` to `guards.default_drops_per_ml` and ignores any value an
+   earlier build persisted.
 
 Until answered, test against the Barista Hustle and Rao/Perger recipes in
 `docs/02` (their grams and ppm are published) and mark Juliana-dependent fixtures

@@ -115,6 +115,10 @@
   --color-link: var(--link);
   --color-focus-ring: var(--focus-ring);
 
+  --color-bright: var(--bright);
+  --color-bright-soft: var(--bright-soft);
+  --color-bright-ink: var(--bright-ink);
+
   --color-sweet: var(--sweet);
   --color-sweet-soft: var(--sweet-soft);
   --color-sweet-ink: var(--sweet-ink);

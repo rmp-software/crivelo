@@ -22,9 +22,17 @@
  * blue `--secondary` and honey `--accent`. Those two names are CLAIMED by the
  * shadcn bridge for *neutral fills* (`--secondary: var(--bg-2)`,
  * `--accent: var(--bg-3)`), and the bridge is imported LAST, so declaring the
- * brand hues under those names would be silently overwritten. Salis's brand
- * hues therefore live under collision-free names: mineral blue is `--mineral*`
- * and honey is `--sweet*`. Never reintroduce `--secondary` / `--accent` here.
+ * brand hues under those names would be silently overwritten. Salis's hues
+ * therefore live under collision-free names: the interactive role is
+ * `--mineral*`, the blue DATA hue is `--bright*` and honey is `--sweet*`.
+ * Never reintroduce `--secondary` / `--accent` here.
+ *
+ * INTERACTIVE = TEAL (owner decision, Dec 2026 feedback round). Everything a
+ * user can act on — links, checkboxes, toggles, selected states, focus — is
+ * the brand teal. `--mineral*` / `--link` / `--focus-ring` are the interactive
+ * ROLE and resolve to `--brand*`; the name is historical (the handoff drew them
+ * mineral blue). Blue survives only as data: `--bright*` (the bright end of the
+ * sensory plane, informational badges) and the plane's `--axis-bright`.
  *
  * Plain CSS by design (no @apply) so it is independent of the consuming app's
  * Tailwind pipeline ordering, matching @crivelo/tokens.
@@ -46,7 +54,8 @@
     --teal-900: #08302f;
     --teal-950: #051f1f;
 
-    /* Mineral blue — interactive. Marks the BRIGHT end of the sensory plane. */
+    /* Blue — a DATA hue only: the BRIGHT end of the sensory plane and
+     * informational badges (`--bright*`, `--axis-bright`). Never interactive. */
     --blue-50: #eef5fd;
     --blue-100: #d6e8fb;
     --blue-200: #add0f6;
@@ -135,15 +144,25 @@
     --brand-soft: var(--teal-50);
     --brand-soft-ink: var(--teal-700);
 
-    /* Mineral blue — the INTERACTIVE hue: links, toggles, selected presets,
-     * secondary buttons. Named `--mineral*`, not `--secondary*` (see header). */
-    --mineral: var(--blue-500);
-    --mineral-hover: var(--blue-600);
-    --mineral-press: var(--blue-700);
-    --mineral-soft: var(--blue-50);
-    --mineral-soft-ink: var(--blue-600);
-    --link: var(--blue-600);
-    --focus-ring: var(--blue-400);
+    /* The INTERACTIVE role: links, checkboxes, toggles, selected states, focus.
+     * Resolves to the brand teal (see header) — aliased, not copied, so the dark
+     * theme's inverted brand flows through with no second declaration. Named
+     * `--mineral*`, not `--secondary*` (see header). */
+    --mineral: var(--brand);
+    --mineral-hover: var(--brand-hover);
+    --mineral-press: var(--brand-press);
+    --mineral-soft: var(--brand-soft);
+    --mineral-soft-ink: var(--brand-soft-ink);
+    --link: var(--brand);
+    /* One step lighter than the brand so a ring around a teal button reads. */
+    --focus-ring: var(--teal-500);
+
+    /* Blue — the BRIGHT data hue, honey's counterpart: the bright end of the
+     * sensory plane's labels and informational badges ("base atualizada").
+     * Data, never interactive. */
+    --bright: var(--blue-500);
+    --bright-soft: var(--blue-50);
+    --bright-ink: var(--blue-600);
 
     /* Honey — the sweet end of the plane + accent badges. Named `--sweet*`,
      * not `--accent*` (see header). Never a button, never a warning. */
@@ -282,13 +301,12 @@
     --brand-soft: #0c2726;
     --brand-soft-ink: var(--teal-200);
 
-    --mineral: var(--blue-300);
-    --mineral-hover: var(--blue-200);
-    --mineral-press: var(--blue-100);
-    --mineral-soft: #0f2440;
-    --mineral-soft-ink: var(--blue-200);
-    --link: var(--blue-300);
-    --focus-ring: var(--blue-300);
+    /* `--mineral*` / `--link` follow `--brand*` via their aliases above. */
+    --focus-ring: var(--teal-300);
+
+    --bright: var(--blue-300);
+    --bright-soft: #0f2440;
+    --bright-ink: var(--blue-200);
 
     --sweet: var(--honey-300);
     --sweet-soft: #2a1f0e;
