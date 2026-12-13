@@ -6,6 +6,7 @@ import {
   doseStepIds,
   prepReducer,
   prepView,
+  parseProgress,
   splitBottleLabel,
   type PrepAction,
   type PrepProgress,
@@ -63,7 +64,7 @@ describe("S3 checklist state", () => {
   });
 
   it("unticks a done row, which becomes current again and reopens a finished jug", () => {
-    const finished = run({ type: "finishAll" });
+    const finished = run({ type: "finishAll", missing: [] });
     expect(prepView(ids, finished).ready).toBe(true);
     const unticked = prepReducer(ids, finished, { type: "toggle", id: "mg" });
     expect(prepView(ids, unticked)).toMatchObject({ current: "mg", doneCount: 3, ready: false });
@@ -71,6 +72,34 @@ describe("S3 checklist state", () => {
 
   it("never confirms the shake ahead of the doses", () => {
     expect(run({ type: "toggle", id: SHAKE })).toEqual(NO_PROGRESS);
+  });
+
+  it("Concluir agora leaves a missing concentrate out: incomplete, not ready", () => {
+    const finished = run({ type: "dose" }, { type: "finishAll", missing: ["ca"] });
+    expect(finished).toEqual({ done: [WATER, "mg", "khco3"], skipped: ["ca"], finished: true });
+    expect(prepView(ids, finished)).toMatchObject({ ready: false, incomplete: true, skippedOpen: 1 });
+  });
+
+  it("Concluir agora keeps a skip, but not one that was dosed after all", () => {
+    const skipped = run({ type: "skip" }); // the water, skipped
+    expect(prepView(ids, prepReducer(ids, skipped, { type: "finishAll", missing: [] }))).toMatchObject({
+      incomplete: true,
+      ready: false,
+    });
+    // A missing bottle dosed anyway stays dosed.
+    const dosedAnyway = run({ type: "toggle", id: "ca" }, { type: "finishAll", missing: ["ca"] });
+    expect(prepView(ids, dosedAnyway)).toMatchObject({ ready: true, doneCount: 4 });
+  });
+
+  it("skip then tick: the skipped row is dosed and no longer open", () => {
+    const p = run({ type: "skip" }, { type: "toggle", id: WATER });
+    expect(p.skipped).toEqual([]);
+    expect(prepView(ids, p)).toMatchObject({ current: "mg", doneCount: 1, skippedOpen: 0 });
+  });
+
+  it("a toggle on a stale id changes nothing the screen counts", () => {
+    const p = run({ type: "toggle", id: "nahco3" });
+    expect(prepView(ids, p)).toEqual(prepView(ids, NO_PROGRESS));
   });
 
   it("ignores ids that are no longer steps", () => {
@@ -83,5 +112,29 @@ describe("splitBottleLabel", () => {
   it("splits the stock strength off the formula", () => {
     expect(splitBottleLabel("KHCO3 30.000")).toEqual({ formula: "KHCO3", strength: "30.000" });
     expect(splitBottleLabel("Mg")).toEqual({ formula: "Mg", strength: "" });
+  });
+});
+
+describe("parseProgress", () => {
+  it("restores done and skipped, never finished", () => {
+    expect(parseProgress('{"done":["water","mg"],"skipped":["ca"],"finished":true}')).toEqual({
+      done: ["water", "mg"],
+      skipped: ["ca"],
+      finished: false,
+    });
+  });
+
+  it("drops non-string ids", () => {
+    expect(parseProgress('{"done":["mg",3,null],"skipped":[{}]}')).toEqual({
+      done: ["mg"],
+      skipped: [],
+      finished: false,
+    });
+  });
+
+  it("rejects absent or malformed input", () => {
+    for (const raw of [null, "", "not json", "null", "[]", '{"done":"mg","skipped":[]}', '{"done":[]}']) {
+      expect(parseProgress(raw)).toBeNull();
+    }
   });
 });

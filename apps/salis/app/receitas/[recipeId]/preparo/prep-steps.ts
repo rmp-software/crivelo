@@ -29,7 +29,8 @@ export type PrepAction =
   | { type: "toggle"; id: string }
   | { type: "dose" }
   | { type: "skip" }
-  | { type: "finishAll" };
+  /** `missing`: the not-owned steps, which "Concluir agora" must not tick. */
+  | { type: "finishAll"; missing: readonly string[] };
 
 /** The countable steps: the water, then every row that doses something. */
 export function doseStepIds(
@@ -115,9 +116,22 @@ export function prepReducer(
       if (current === null || current === SHAKE) return progress;
       return { ...progress, skipped: [...progress.skipped, current] };
     }
-    // "Concluir agora": the power user who already dosed everything.
-    case "finishAll":
-      return { done: [...stepIds], skipped: [], finished: true };
+    // "Concluir agora": the power user who already dosed everything they own.
+    // A bottle they do not have, or a step they skipped and never ticked, is
+    // left out — so the end reads "Água incompleta", never "Água pronta" over
+    // a missing dose.
+    case "finishAll": {
+      const leftOut = stepIds.filter(
+        (id) =>
+          !progress.done.includes(id) &&
+          (action.missing.includes(id) || progress.skipped.includes(id)),
+      );
+      return {
+        done: stepIds.filter((id) => !leftOut.includes(id)),
+        skipped: leftOut,
+        finished: true,
+      };
+    }
   }
 }
 
@@ -129,4 +143,32 @@ export function prepReducer(
 export function splitBottleLabel(label: string): { formula: string; strength: string } {
   const match = /^(.*\S)\s+(\d[\d.,]*)$/.exec(label);
   return match ? { formula: match[1], strength: match[2] } : { formula: label, strength: "" };
+}
+
+/**
+ * Progress saved by an earlier visit (sessionStorage), or `null` when absent
+ * or malformed. `finished` is never restored: reopening a jug resumes at the
+ * shake, it does not land on "Água pronta". Non-string ids are dropped.
+ */
+export function parseProgress(raw: string | null): PrepProgress | null {
+  if (!raw) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("done" in value) ||
+    !("skipped" in value) ||
+    !Array.isArray(value.done) ||
+    !Array.isArray(value.skipped)
+  ) {
+    return null;
+  }
+  const strings = (list: unknown[]) =>
+    list.filter((id): id is string => typeof id === "string");
+  return { done: strings(value.done), skipped: strings(value.skipped), finished: false };
 }

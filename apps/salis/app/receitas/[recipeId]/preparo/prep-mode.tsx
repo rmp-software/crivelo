@@ -30,6 +30,7 @@ import {
   doseStepIds,
   prepReducer,
   prepView,
+  parseProgress,
   splitBottleLabel,
   type PrepAction,
   type PrepProgress,
@@ -124,31 +125,57 @@ export function PrepMode({
     loaded ? owned.has(concentrateId) : null;
 
   const stepIds = doseStepIds(result.rows);
-  const [progress, setProgress] = useState<PrepProgress>(NO_PROGRESS);
+  // The key names THIS jug: screen, volume, base water and every row's id,
+  // dose and swap. A changed swap, custom recipe or volume is a different key,
+  // so "Dosado" is never restored onto a different count.
+  const signature = result.rows
+    .map(
+      (row) =>
+        `${row.concentrate_id}:${row.covered_by_base ? "c" : row.drops}:${row.substituted_for_mineral_id ?? ""}`,
+    )
+    .join(",");
+  const storageKey = `salis-preparo:${hrefs.preparo}:${waterMl}:${baseWater.id}:${signature}`;
+
+  // Progress is tagged with the key it belongs to. Before the device store
+  // loads (and for one render after the key changes) the tag differs and the
+  // screen shows a fresh jug — never another key's ticks.
+  const [saved, setSaved] = useState<{ key: string; progress: PrepProgress }>({
+    key: "",
+    progress: NO_PROGRESS,
+  });
+  const progress = saved.key === storageKey ? saved.progress : NO_PROGRESS;
   const view = prepView(stepIds, progress);
-  const storageKey = `salis-preparo:${hrefs.preparo}:${waterMl}:${baseWater.id}`;
 
   // Set by a tap, so the effects below react to the student, not to mount or
   // to restoring a saved session.
   const acted = useRef(false);
   const act = (action: PrepAction) => {
     acted.current = true;
-    setProgress((prev) => prepReducer(stepIds, prev, action));
+    setSaved((prev) => ({
+      key: storageKey,
+      progress: prepReducer(
+        stepIds,
+        prev.key === storageKey ? prev.progress : NO_PROGRESS,
+        action,
+      ),
+    }));
   };
 
+  // Restore once the device store has loaded (the key is only final then), and
+  // again whenever the key changes. In an effect, not a lazy initialiser:
+  // sessionStorage is client-only and reading it during render would mismatch
+  // the server HTML.
   useEffect(() => {
-    const saved = readProgress(storageKey);
-    // In an effect, not a lazy initialiser: sessionStorage is client-only and
-    // reading it during render would mismatch the server HTML.
-    if (saved) setProgress(saved);
-  }, [storageKey]);
+    if (!loaded) return;
+    setSaved({ key: storageKey, progress: readProgress(storageKey) ?? NO_PROGRESS });
+  }, [loaded, storageKey]);
 
   const currentRef = useRef<HTMLDivElement>(null);
   const bannerRef = useRef<HTMLHeadingElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!acted.current) return;
-    writeProgress(storageKey, progress);
+    if (!acted.current || !loaded || saved.key !== storageKey) return;
+    writeProgress(storageKey, saved.progress);
 
     // Focus stays on whatever the student tapped while it still exists (the
     // primary button, a row). When the tap unmounted it — a row that became
@@ -169,7 +196,7 @@ export function PrepMode({
         card.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
       }
     }
-  }, [progress, storageKey]);
+  }, [saved, storageKey, loaded]);
 
   // Build the entries in mixing order: water, concentrates (a covered row is a
   // quiet "Já presente" line, not a step), shake.
@@ -395,7 +422,18 @@ export function PrepMode({
             <Button
               variant="ghost"
               className="h-tap-min gap-1 px-2 text-body-sm font-semibold text-fg"
-              onClick={() => act({ type: "finishAll" })}
+              onClick={() =>
+                act({
+                  type: "finishAll",
+                  missing: result.rows
+                    .filter(
+                      (row) =>
+                        !row.covered_by_base &&
+                        isMissing(haveConcentrate(row.concentrate_id), false),
+                    )
+                    .map((row) => row.concentrate_id),
+                })
+              }
             >
               Concluir agora
               <Icon name="chevron-right" size={18} />
@@ -572,12 +610,27 @@ function StepRow({
 }) {
   const shake = step.id === SHAKE;
   const doneWord = shake ? "Feito" : "Dosado";
+  // State-free: `aria-pressed` already says dosed / not dosed. The compact row
+  // only marks a warning and a swap; their full text is on the current card,
+  // so the name carries it for a screen reader.
   const ariaLabel =
     `${step.label}, ${step.doneValue}` +
+    (step.substitute ? ", substituto" : "") +
     (missing ? ", falta" : "") +
-    (done
-      ? `, ${doneWord.toLowerCase()}. Toque para desmarcar.`
-      : ". Toque para marcar como dosado.");
+    (step.warning !== undefined && !done ? `. ${step.warning}` : "");
+  const markers = (
+    <>
+      {step.substitute && (
+        <span className="text-caption text-fg-3">(substituto)</span>
+      )}
+      {/* Dosed: the instruction is spent, as on the old tile. */}
+      {step.warning !== undefined && !done && (
+        <span aria-hidden className="text-warning-ink">
+          <Icon name="triangle-alert" size={16} />
+        </span>
+      )}
+    </>
+  );
 
   const focus =
     "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
@@ -603,6 +656,7 @@ function StepRow({
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
           <StepLabel step={step} className="text-[15px] font-medium text-fg-2" />
           <span className="text-caption text-fg-3">{doneWord}</span>
+          {markers}
         </span>
         <span className="font-mono text-data-sm text-fg-3">
           <Quantities text={step.doneValue} />
@@ -620,7 +674,10 @@ function StepRow({
         {step.num}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <StepLabel step={step} className="text-base font-semibold text-fg" />
+        <span className="flex items-center gap-2">
+          <StepLabel step={step} className="text-base font-semibold text-fg" />
+          {markers}
+        </span>
         <span className="truncate text-caption text-fg-3">
           <Quantities text={step.note} />
         </span>
@@ -660,37 +717,23 @@ function StepRow({
   );
 }
 
-/** The saved progress for this screen, or `null` (none, unreadable, malformed). */
+/** The saved progress for this screen, or `null` (none, blocked storage, malformed). */
 function readProgress(key: string): PrepProgress | null {
   try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const value: unknown = JSON.parse(raw);
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      "done" in value &&
-      "skipped" in value &&
-      "finished" in value &&
-      Array.isArray(value.done) &&
-      Array.isArray(value.skipped) &&
-      typeof value.finished === "boolean"
-    ) {
-      return {
-        done: value.done.filter((id): id is string => typeof id === "string"),
-        skipped: value.skipped.filter((id): id is string => typeof id === "string"),
-        finished: value.finished,
-      };
-    }
+    return parseProgress(window.sessionStorage.getItem(key));
   } catch {
     // Private mode or blocked storage: the session simply starts fresh.
+    return null;
   }
-  return null;
 }
 
 function writeProgress(key: string, progress: PrepProgress): void {
   try {
-    window.sessionStorage.setItem(key, JSON.stringify(progress));
+    // `finished` is not persisted: reopening resumes at the shake.
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify({ done: progress.done, skipped: progress.skipped }),
+    );
   } catch {
     // Same as above: progress just won't survive the prep-page round trip.
   }
