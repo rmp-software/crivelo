@@ -61,10 +61,15 @@ export function ThemeProvider({
   // 'dark' on the first client render — no intermediate wrong apply.
   const [themePref, setPref] = useState<ThemePref>("system");
   const [sysDark, setSysDark] = useState(prefersDark);
+  // Until the stored pref is read, the head script's data-theme is the truth:
+  // applying the 'system' placeholder first would flash the wrong theme for a
+  // frame whenever the saved choice differs from the OS.
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     setPref(readStored(storageKey));
     setSysDark(prefersDark());
+    setHydrated(true);
   }, [storageKey]);
 
   // Live OS listener for System mode.
@@ -83,8 +88,8 @@ export function ThemeProvider({
   const resolved = resolveTheme(themePref, sysDark);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolved;
-  }, [resolved]);
+    if (hydrated) document.documentElement.dataset.theme = resolved;
+  }, [hydrated, resolved]);
 
   const setThemePref = useCallback(
     (next: ThemePref) => {

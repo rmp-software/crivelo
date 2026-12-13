@@ -29,7 +29,9 @@ export function resolveTheme(pref: ThemePref, systemDark: boolean): ResolvedThem
  * bundle loads (theme.test.ts asserts the two agree).
  */
 export function themeScript(storageKey: string): string {
-  return `(function(){try{var p=localStorage.getItem(${JSON.stringify(storageKey)});var d=p==='dark'||(p!=='light'&&window.matchMedia&&window.matchMedia(${JSON.stringify(THEME_MEDIA)}).matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();`;
+  // `<` escaped so a key can never close the inline <script>.
+  const key = JSON.stringify(storageKey).replace(/</g, "\\u003c");
+  return `(function(){try{var p=localStorage.getItem(${key});var d=p==='dark'||(p!=='light'&&window.matchMedia&&window.matchMedia(${JSON.stringify(THEME_MEDIA)}).matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();`;
 }
 
 /**
