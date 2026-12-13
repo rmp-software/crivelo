@@ -15,7 +15,6 @@ import {
   DEVICE_SCHEMA,
   migrate,
   sanitizeDeviceState,
-  setCalibration,
   setBaseWater,
   setPreparedOn,
   setSubstitution,
@@ -158,7 +157,6 @@ describe("persistence", () => {
       ...defaultDeviceState(),
       owned_concentrate_ids: [FIRST, SECOND],
       prepared_on: { [FIRST]: "2026-11-01" },
-      drops_per_ml: 22,
       water_ml: 500,
       onboarding_done: true,
     };
@@ -240,7 +238,6 @@ describe("no exported path can persist an unsanitised state", () => {
 
     const writes: Array<[string, () => unknown]> = [
       ["updateDeviceState", () => updateDeviceState(poison)],
-      ["setCalibration", () => setCalibration(0)],
       ["setWaterMl", () => setWaterMl(-1)],
       ["setPreparedOn", () => setPreparedOn(FIRST, "2099-01-01")],
       ["markPrepared", () => markPrepared(FIRST, "2099-01-01")],
@@ -277,7 +274,6 @@ describe("no exported path can persist an unsanitised state", () => {
       ["setPreparedOn", () => setPreparedOn(FIRST, "2026-01-02")],
       ["markPrepared", () => markPrepared(FIRST, "2026-01-02")],
       ["toggleOwned after a date", () => void (markPrepared(FIRST), toggleOwned(FIRST))],
-      ["setCalibration", () => setCalibration(25)],
       ["setWaterMl", () => setWaterMl(500)],
       ["completeOnboarding", () => completeOnboarding()],
     ];
@@ -423,12 +419,46 @@ describe("sanitizeDeviceState", () => {
     ).toEqual({ [FIRST]: today });
   });
 
-  it("rejects a drops_per_ml that would poison every drop count", () => {
-    const fallback = content.guards.default_drops_per_ml;
-    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, "20", null]) {
-      expect(sanitizeDeviceState({ drops_per_ml: bad }).drops_per_ml).toBe(fallback);
+  it("pins drops_per_ml to the content default, whatever is stored", () => {
+    // v1 has no calibration: the course standardises 20 gotas/mL.
+    const fixed = content.guards.default_drops_per_ml;
+    for (const stored of [25, 10, 0, -5, Number.NaN, "20", null]) {
+      expect(sanitizeDeviceState({ drops_per_ml: stored }).drops_per_ml).toBe(fixed);
     }
-    expect(sanitizeDeviceState({ drops_per_ml: 25 }).drops_per_ml).toBe(25);
+  });
+
+  it("drops a pre-feedback calibration without losing any other field", () => {
+    // A blob the old onboarding stepper wrote: a 33 gotas/mL dropper next to
+    // everything else the student had set up.
+    const map = installStorage();
+    const custom = {
+      id: "c1",
+      name: "Minha",
+      base_recipe_id: "",
+      base_fingerprint: "",
+      doses: [{ concentrate_id: FIRST, ml_per_l: 0.25 }],
+    };
+    const stored = {
+      schema: 1,
+      owned_concentrate_ids: [FIRST],
+      prepared_on: { [FIRST]: "2026-11-01" },
+      drops_per_ml: 33,
+      water_ml: 750,
+      onboarding_done: true,
+      substitutions: {},
+      base_water_id: "destilada",
+      custom_recipes: [custom],
+    };
+    map.set(STORAGE_KEY, JSON.stringify(stored));
+    expect(readDeviceState()).toEqual({
+      ...stored,
+      schema: DEVICE_SCHEMA,
+      drops_per_ml: content.guards.default_drops_per_ml,
+    });
+  });
+
+  it("exposes no calibration write", () => {
+    expect(store).not.toHaveProperty("setCalibration");
   });
 
   it("rejects a non-positive water volume", () => {
@@ -535,15 +565,13 @@ describe("one shared snapshot", () => {
     // Another tab writes the key directly; this tab's snapshot is now stale.
     map.set(
       STORAGE_KEY,
-      JSON.stringify({ ...defaultDeviceState(), drops_per_ml: 33 }),
+      JSON.stringify({ ...defaultDeviceState(), water_ml: 750 }),
     );
-    expect(consumer.current().drops_per_ml).toBe(
-      content.guards.default_drops_per_ml,
-    );
+    expect(consumer.current().water_ml).toBe(DEFAULT_WATER_ML);
 
     fireStorageEvent(STORAGE_KEY);
 
-    expect(consumer.current().drops_per_ml).toBe(33);
+    expect(consumer.current().water_ml).toBe(750);
     consumer.unmount();
   });
 
@@ -567,15 +595,6 @@ describe("one shared snapshot", () => {
 });
 
 describe("actions sanitise on write, not only on read", () => {
-  it("rejects a drops_per_ml of 0 before it reaches storage or the screen", () => {
-    const map = installStorage();
-    setCalibration(0);
-    expect(getSnapshot().drops_per_ml).toBe(content.guards.default_drops_per_ml);
-    expect(JSON.parse(map.get(STORAGE_KEY) ?? "{}").drops_per_ml).toBe(
-      content.guards.default_drops_per_ml,
-    );
-  });
-
   it("rejects an owned id that is not in the content", () => {
     const map = installStorage();
     updateDeviceState({ owned_concentrate_ids: ["gone-from-content"] });
@@ -819,18 +838,18 @@ describe("writes merge against the device, not a stale snapshot", () => {
     const map = installStorage();
     const consumer = mountConsumer(); // snapshot captured at the defaults
 
-    // Another tab calibrates the dropper. No storage event is delivered (the
+    // Another tab changes the volume. No storage event is delivered (the
     // browser can drop it, or the consumer may not be listening yet), so this
     // tab's in-memory snapshot is stale.
     map.set(
       STORAGE_KEY,
-      JSON.stringify({ ...defaultDeviceState(), drops_per_ml: 33 }),
+      JSON.stringify({ ...defaultDeviceState(), water_ml: 750 }),
     );
 
     toggleOwned(FIRST);
 
     expect(getSnapshot()).toMatchObject({
-      drops_per_ml: 33,
+      water_ml: 750,
       owned_concentrate_ids: [FIRST],
     });
     consumer.unmount();
@@ -839,11 +858,11 @@ describe("writes merge against the device, not a stale snapshot", () => {
   it("applies two writes in the same tick, not just the last one", () => {
     installStorage();
     toggleOwned(FIRST);
-    setCalibration(25);
+    setWaterMl(500);
     completeOnboarding();
     expect(getSnapshot()).toMatchObject({
       owned_concentrate_ids: [FIRST],
-      drops_per_ml: 25,
+      water_ml: 500,
       onboarding_done: true,
     });
   });

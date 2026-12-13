@@ -3,7 +3,7 @@ import { content } from "../../../content";
 import { PrepMode } from "./prep-mode";
 
 /**
- * S3 · Modo preparo — the counter mode S2 pushes to.
+ * S3 · Modo de preparo — the counter mode S2 pushes to.
  *
  * Same split as S2 (`../page.tsx`): the Server Component resolves the id so an
  * unknown recipe 404s on the server, and passes the recipe down so the client

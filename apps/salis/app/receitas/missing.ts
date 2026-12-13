@@ -18,3 +18,12 @@ export function countMissing(
   const owned = new Set(ownedIds);
   return concentrateIds.filter((id) => !owned.has(id)).length;
 }
+
+/**
+ * The shelf badge's label for `missing` > 0. Portuguese agrees verb and noun
+ * with the count: "falta 1 concentrado", "faltam 3 concentrados". Lowercase
+ * like the badge's other labels ("tudo ok", "ver aviso", "espresso ok").
+ */
+export function missingLabel(missing: number): string {
+  return missing === 1 ? "falta 1 concentrado" : `faltam ${missing} concentrados`;
+}

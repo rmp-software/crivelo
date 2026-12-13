@@ -93,6 +93,24 @@ Derived: `factor = ion_mass_fraction(from) / ion_mass_fraction(to)` applied to s
 | title_pt | text |
 | body_md | markdown |
 
+Rendered on `/aprender` as a FAQ: one accordion item per row, `title_pt` as the
+question, `body_md` as the answer. The entity keeps the name "lesson" until
+Juliana's real Q&A replaces the placeholder rows.
+
+## contacts (tab `Contatos`)
+
+A flat `key;value` sheet, like `Limites`. Every key is **optional**; a blank
+value is omitted from the JSON, and `/aprender` shows the contact block only when
+at least one value is present.
+
+| Key | Value | Validation |
+| --- | --- | --- |
+| instagram_url | profile URL | full `https://` URL on `instagram.com` (or `www.`) |
+| youtube_url | channel URL | full `https://` URL on `youtube.com` (`www.`/`m.`) or `youtu.be` |
+| email | address | looks like an email |
+
+An unknown key is an error (catches a typo that would silently hide a link).
+
 ## Importer validations (fail the build)
 
 - every `ref` resolves; every `enum` is in range
@@ -104,4 +122,4 @@ Derived: `factor = ion_mass_fraction(from) / ion_mass_fraction(to)` applied to s
 
 ## Output
 
-`content/content.json` with `{ version, generated_at, minerals, concentrates, recipes, equivalences, base_waters, guards, lessons }`. The app loads it once, caches it for offline, and refreshes in the background when `version` changes.
+`content/content.json` with `{ version, generated_at, minerals, concentrates, recipes, equivalences, base_waters, guards, lessons, contacts }`. The app loads it once, caches it for offline, and refreshes in the background when `version` changes.

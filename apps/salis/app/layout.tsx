@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { pwaMetadata, pwaViewport } from "@crivelo/pwa";
 import { SerwistProvider } from "@crivelo/pwa/serwist-provider";
+import { ThemeProvider, ThemeScript } from "@crivelo/ui/theme";
 import { fontVariables } from "@salis/tokens/fonts";
 import { AppShell } from "./app-shell";
 import { salisPwa } from "./pwa.config";
@@ -23,6 +24,12 @@ import "./globals.css";
  * the icon tiles and the browser chrome can never drift apart. Both are spread,
  * so the app's own title/description stay app-local.
  *
+ * Theme: Light / Dark / System from `@crivelo/ui/theme` (default System). The
+ * head script stamps `data-theme` with the RESOLVED theme before first paint —
+ * the attribute `@salis/tokens`' dark block keys on — so <html> carries
+ * `suppressHydrationWarning`. This is the root layout, so /offline (the service
+ * worker's fallback document) gets the script too.
+ *
  * Metadata is deliberately a STATIC object, not an async `generateMetadata` — see
  * the note in next.config.ts about streamed metadata and the iOS splash.
  */
@@ -36,11 +43,18 @@ export const metadata: Metadata = {
 // Mobile-first: the dosing screen is used with a phone flat on the counter.
 export const viewport: Viewport = pwaViewport(salisPwa);
 
+// Shared by <ThemeScript> and <ThemeProvider>; renaming it resets every
+// student's saved theme.
+const THEME_STORAGE_KEY = "salis-theme";
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head>
+        <ThemeScript storageKey={THEME_STORAGE_KEY} />
+      </head>
       {/* fontVariables binds the next/font families into --font-body / --font-mono. */}
       <body className={fontVariables}>
         {/* Registers /serwist/sw.js on mount — the offline half's client half.
@@ -51,7 +65,9 @@ export default function RootLayout({
               It is the frame's only client component — it reads the path to decide
               the active tab and whether the tab bar shows — and `children` passes
               through it, so every screen stays a Server Component. */}
-          <AppShell>{children}</AppShell>
+          <ThemeProvider storageKey={THEME_STORAGE_KEY}>
+            <AppShell>{children}</AppShell>
+          </ThemeProvider>
         </SerwistProvider>
       </body>
     </html>

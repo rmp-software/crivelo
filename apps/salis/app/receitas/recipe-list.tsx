@@ -20,7 +20,7 @@ import { BaseUpdatedBadge } from "./base-updated-badge";
 import { EspressoBadge } from "./espresso-badge";
 import { presetOnCard } from "./[recipeId]/substitution";
 import { hasRecipeWarning } from "./[recipeId]/warnings";
-import { countMissing } from "./missing";
+import { countMissing, missingLabel } from "./missing";
 import {
   baseOf,
   customAsComputed,
@@ -37,10 +37,8 @@ type Collection = "juliana" | "mine";
  * `calc(radius-md - 3px)`, off the scale and so written as an arbitrary.
  */
 // h-8 is the handoff SegmentedControl's default ("md"), NOT the size="sm"
-// that HomeScreen.jsx uses for its own tab row. Deliberate: HomeScreen's four
-// tabs are single short words, while "Receitas da Juliana" is three — at sm's
-// 24px item height that label crowds its own box. Revisit if the labels get
-// shorter.
+// that HomeScreen.jsx uses for its own tab row. Kept after the labels shrank
+// to "Da Juliana" / "Minhas": 32px is still the comfortable wet-hand target.
 const SEGMENT_CLASS =
   "h-8 flex-1 rounded-[7px] text-body-sm font-semibold text-fg-2 data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-border";
 
@@ -88,7 +86,7 @@ export function RecipeList() {
         className="w-full gap-0.5 rounded-md border border-border bg-surface-sunken p-[3px]"
       >
         <ToggleGroupItem value="juliana" className={SEGMENT_CLASS}>
-          Receitas da Juliana
+          Da Juliana
         </ToggleGroupItem>
         <ToggleGroupItem value="mine" className={SEGMENT_CLASS}>
           Minhas ({mine.length})
@@ -148,20 +146,21 @@ export function RecipeList() {
           title="Nenhuma receita sua"
           description="Uma receita sua parte de uma receita da Juliana: você ajusta as gotas de cada concentrado e salva com um nome."
           action={{
-            label: `Criar a partir de ${defaultBaseRecipe().name_pt}`,
+            label: "Criar receita",
             onClick: () =>
               router.push(`/receitas/minha#base=${defaultBaseRecipe().id}`, { scroll: false }),
           }}
         />
       )}
 
-      {/* The wireframe's "+ Criar a partir de…": the ellipsis is the builder's
-          Base picker, which opens on Mais doce. Not under an empty Minhas —
-          its card is the same action. */}
+      {/* The wireframe's "+ Criar a partir de…", renamed after Juliana's test:
+          the builder opens on Mais doce and its Base picker does the rest. Not
+          under an empty Minhas — its card is the same action. text-link names
+          the token the bare <a> would inherit from the foundation anyway. */}
       {(collection === "juliana" || mine.length > 0) && (
-        <Button asChild variant="outline" size="lg" className="h-tap-min self-center text-body">
+        <Button asChild variant="outline" size="lg" className="h-tap-min self-center text-body text-link">
           <Link href="/receitas/minha" scroll={false}>
-            + Criar a partir de…
+            Criar receita
           </Link>
         </Button>
       )}
@@ -270,10 +269,15 @@ function RecipeCard({
       <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-dashed border-border-strong pt-3">
         {/* Rounded, because a student reads this against a test strip, not a
             spreadsheet. Both stay well under 1.000, so there is no pt-BR
-            thousands separator to format. */}
-        <span className="font-mono text-data-sm text-fg-2">
-          GH {Math.round(gh)} · KH {Math.round(kh)}
-        </span>
+            thousands separator to format. Written out (Juliana's test: GH/KH
+            is jargon to a fresh student), one per line in a two-column grid so
+            the numbers line up instead of the pair wrapping mid-phrase. */}
+        <dl className="grid grid-cols-[auto_auto] gap-x-2 font-mono text-data-sm text-fg-2">
+          <dt>Dureza</dt>
+          <dd className="text-right">{Math.round(gh)}</dd>
+          <dt>Alcalinidade</dt>
+          <dd className="text-right">{Math.round(kh)}</dd>
+        </dl>
         {missing !== null ? (
           <ShelfStatus missing={missing} warned={warned} />
         ) : (
@@ -320,18 +324,7 @@ function ShelfStatus({ missing, warned }: { missing: number; warned: boolean }) 
         ok ? "bg-success-soft text-success-ink" : "bg-warning-soft text-warning-ink",
       )}
     >
-      {/* Portuguese agrees the verb with the subject: one missing concentrate
-          "falta", two or more "faltam". The plan's ASCII wireframe writes
-          "falta 2", but that is a sketch, not a copy deck — shipping it would
-          put a grammar error in front of the students of the teacher whose
-          course this is. */}
-      {missing === 1
-        ? "falta 1"
-        : missing > 1
-          ? `faltam ${missing}`
-          : warned
-            ? "ver aviso"
-            : "tudo ok"}
+      {missing > 0 ? missingLabel(missing) : warned ? "ver aviso" : "tudo ok"}
     </Badge>
   );
 }
@@ -349,6 +342,7 @@ function ShelfStatus({ missing, warned }: { missing: number; warned: boolean }) 
  * The widest label it can be replaced by, rendered in the badge's own classes
  * with the ink taken out: the footprint is then exactly right by construction,
  * for height and for width. `tnum` makes "faltam 2" stand for any count.
+ * (Since the footer turned two-line, height no longer matters; width does.)
  * Muted and still on purpose — a spinner on five rows would be louder than the
  * reflow it replaces — and `aria-hidden`, because it is a held space, not a
  * status: a reader meets the real badge when there is one to meet.
@@ -360,7 +354,7 @@ function ShelfStatusPlaceholder() {
       aria-hidden="true"
       className={cn(SHELF_BADGE_CLASS, "bg-surface-sunken text-transparent")}
     >
-      faltam 2
+      {missingLabel(2)}
     </Badge>
   );
 }

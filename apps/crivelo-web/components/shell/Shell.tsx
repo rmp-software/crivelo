@@ -2,18 +2,13 @@
 
 /**
  * Shell (RMP-190) — the client wrapper that wires the Crivelo chrome around the
- * page. Mirrors how coa-home.jsx owned menu/theme/lang state: it provides the
- * theme + language controllers, owns the nav-sheet open state, and lays out
- * Header → NavSheet → children → Footer.
- *
- * Rendered inside the server layout's <body>; the theme controller applies the
- * resolved theme onto <html> (set before paint by the no-FOUC script in the
- * layout head), so the document chrome stays a Server Component.
+ * page. Mirrors how coa-home.jsx owned menu/lang state: it owns the nav-sheet
+ * open state and lays out Header → NavSheet → children → Footer. The theme
+ * provider sits above it in the layout (@crivelo/ui/theme).
  */
 import { useRef, useState, type ReactNode } from "react";
 import { cn } from "@crivelo/ui/lib/utils";
 import { usePathname } from "../../i18n/navigation";
-import { ThemeProvider } from "./ThemeProvider";
 import { Header } from "./Header";
 import { NavSheet } from "./NavSheet";
 import { Footer } from "./Footer";
@@ -37,19 +32,17 @@ export function Shell({ children }: { children: ReactNode }) {
   const showFooter = !pathname.startsWith("/brew");
 
   return (
-    <ThemeProvider>
-      <div
-        className={cn(
-          "flex min-h-screen flex-col font-body",
-          "bg-bg text-fg",
-          "transition-[background] duration-stage ease-standard",
-        )}
-      >
-        <Header ref={menuButtonRef} onMenu={() => setMenu(true)} />
-        <NavSheet open={menu} onClose={closeMenu} returnFocusRef={menuButtonRef} />
-        <div className="flex-1">{children}</div>
-        {showFooter && <Footer />}
-      </div>
-    </ThemeProvider>
+    <div
+      className={cn(
+        "flex min-h-screen flex-col font-body",
+        "bg-bg text-fg",
+        "transition-[background] duration-stage ease-standard",
+      )}
+    >
+      <Header ref={menuButtonRef} onMenu={() => setMenu(true)} />
+      <NavSheet open={menu} onClose={closeMenu} returnFocusRef={menuButtonRef} />
+      <div className="flex-1">{children}</div>
+      {showFooter && <Footer />}
+    </div>
   );
 }

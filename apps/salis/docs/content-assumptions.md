@@ -81,7 +81,7 @@ na seringa" is genuinely the better instruction. It **cannot** be fixed with a
 stronger bicarbonate stock (see the solubility ceiling above), so the honest
 options are to accept it, or to raise the threshold. Her call.
 
-## 4. ✅ The dropper must stay calibrated — do not hardcode 20 gotas/mL
+## 4. ✅ The dropper must stay calibrated — superseded for v1 (20 gotas/mL fixed)
 
 Open question 2. The answer is clear and it is *no*:
 
@@ -93,9 +93,10 @@ Open question 2. The answer is clear and it is *no*:
   fenobarbital 40).
 - Measured ophthalmic droppers run 25–70 µL per drop.
 
-So the onboarding calibration screen (S0, task RMP-252) **stays**, with 20 as the
-default. If Juliana ships one specific dropper with the course we can still fix
-the value per-device, but the app must not assume it.
+**Superseded (Dec 2026 live test with Juliana):** the course standardises
+20 gotas/mL for v1, so the onboarding calibration screen is removed and the app
+fixes `default_drops_per_ml`. The research above is why a per-device knob may
+come back after v1; the engine keeps `drops_per_ml` as a parameter for that.
 
 ## 5. 🟡 Guard thresholds
 

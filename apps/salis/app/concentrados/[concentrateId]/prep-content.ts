@@ -100,3 +100,42 @@ const wholeFormat = new Intl.NumberFormat("pt-BR", {
 export function formatWhole(value: number): string {
   return wholeFormat.format(value);
 }
+
+/**
+ * The prep screen's link, remembering the screen that sent the student here.
+ *
+ * S4 is reached from the shelf, a recipe and modo de preparo, and leaving it
+ * must land where the student was, not on the shelf. The origin rides in the
+ * FRAGMENT: a query string would change the document URL and miss the
+ * precache, so the screen would die offline (see `app/use-hash.ts`).
+ */
+export function prepHref(concentrateId: string, origin: string): string {
+  return `/concentrados/${concentrateId}#de=${encodeURIComponent(origin)}`;
+}
+
+/**
+ * The origin {@link prepHref} stored, or `null` (none, or not an in-app path).
+ *
+ * Only a same-origin path is honoured: the fragment is anyone's to write. The
+ * check is the URL parser's own verdict, not a prefix test — the parser strips
+ * tabs and newlines and reads a backslash as `/`, so a `/` + TAB + `/evil.com`
+ * or `/\evil.com` both become `//evil.com` — a test on the raw string misses
+ * them. A value the parser rejects outright (`//[`) is refused too.
+ * The NORMALISED path is returned, so the link never carries what was parsed
+ * away.
+ */
+const ORIGIN_BASE = "https://salis.invalid";
+
+export function originFromHash(hash: string | null): string | null {
+  if (!hash) return null;
+  const origin = new URLSearchParams(hash.slice(1)).get("de");
+  if (!origin?.startsWith("/")) return null;
+  let url: URL;
+  try {
+    url = new URL(origin, ORIGIN_BASE);
+  } catch {
+    return null;
+  }
+  if (url.origin !== ORIGIN_BASE) return null;
+  return url.pathname + url.search + url.hash;
+}

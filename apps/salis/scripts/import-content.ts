@@ -37,12 +37,14 @@ import {
   type CsvRecord,
 } from "../engine/csv.ts";
 import {
+  CONTACT_KEYS,
   COUNTER_IONS,
   LEVELS,
   REQUIRED_GUARD_KEYS,
   TARGET_IONS,
   type BaseWater,
   type Concentrate,
+  type Contacts,
   type Content,
   type Equivalence,
   type Guards,
@@ -63,6 +65,7 @@ const FILES = {
   base_waters: { file: "base_waters.csv", tab: "Águas de partida" },
   guards: { file: "guards.csv", tab: "Limites" },
   lessons: { file: "lessons.csv", tab: "Aprender" },
+  contacts: { file: "contacts.csv", tab: "Contatos" },
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -597,6 +600,61 @@ function readLessons(records: CsvRecord[], report: Report): Lesson[] {
   return lessons.sort((a, b) => a.order - b.order);
 }
 
+/**
+ * `Contatos`: optional social links. A blank value is skipped (the key stays
+ * out of the JSON); a filled one must be well-formed, because a broken link is
+ * a dead tap in front of a student.
+ */
+/** The hosts each social link may point at — a link off-platform is a typo. */
+const CONTACT_HOSTS: Record<string, string[]> = {
+  instagram_url: ["instagram.com", "www.instagram.com"],
+  youtube_url: ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"],
+};
+
+function readContacts(records: CsvRecord[], report: Report): Contacts {
+  const tab = FILES.contacts.tab;
+  const contacts: Contacts = {};
+  const seen = new Set<string>();
+
+  for (const [index, record] of records.entries()) {
+    const key = (record.key ?? "").trim();
+    const value = (record.value ?? "").trim();
+    if (!key) continue;
+    const where = at(tab, index, key);
+    if (!(CONTACT_KEYS as readonly string[]).includes(key)) {
+      report.error(where, `unknown key "${key}" (expected one of ${CONTACT_KEYS.join(", ")})`);
+      continue;
+    }
+    // A second row would silently overwrite the first — flag it, as the other
+    // tabs flag a duplicate id.
+    if (seen.has(key)) {
+      report.error(where, `duplicate key "${key}"`);
+      continue;
+    }
+    seen.add(key);
+    if (!value) continue;
+    const valid =
+      key === "email"
+        ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+        : URL.canParse(value) && new URL(value).protocol === "https:";
+    if (!valid) {
+      report.error(
+        where,
+        key === "email" ? `"${value}" is not an email address` : `"${value}" must be a full https:// URL`
+      );
+      continue;
+    }
+    const hosts = CONTACT_HOSTS[key];
+    if (hosts && !hosts.includes(new URL(value).hostname)) {
+      report.error(where, `"${value}" must be a link on ${hosts.join(" or ")}`);
+      continue;
+    }
+    contacts[key as keyof Contacts] = value;
+  }
+
+  return contacts;
+}
+
 /** The S6 builder's route segment — see `app/receitas/minha/page.tsx`. */
 export const RESERVED_RECIPE_ID = "minha";
 
@@ -672,6 +730,8 @@ export function buildContent(
   const lessons = readLessons(parseCsvRecords(sources.lessons), report);
   checkUniqueIds(lessons, FILES.lessons.tab, report);
 
+  const contacts = readContacts(parseCsvRecords(sources.contacts), report);
+
   return {
     version: new Date().toISOString().slice(0, 10),
     generated_at: new Date().toISOString(),
@@ -682,6 +742,7 @@ export function buildContent(
     base_waters,
     guards,
     lessons,
+    contacts,
   };
 }
 

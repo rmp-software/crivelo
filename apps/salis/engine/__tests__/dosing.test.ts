@@ -716,14 +716,6 @@ describe("fixtures blocked on Juliana's answers", () => {
   );
 
   it.todo(
-    "uses the course's standard dropper " +
-      "— OPEN QUESTION 2: does the course ship or name a conta-gotas? " +
-      "If yes, v_gota is fixed and the onboarding calibration screen is dropped; " +
-      "if no, 20 gotas/mL stays a per-device default. Every drop count above " +
-      "assumes 20 gotas/mL."
-  );
-
-  it.todo(
     "matches Juliana's own guard thresholds " +
       "— her precipitation product and KH floor/ceiling are placeholders here " +
       "(2000 / 20 / 75, from docs/03's examples)."
