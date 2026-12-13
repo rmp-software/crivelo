@@ -5,7 +5,7 @@ import { formatMl } from "../format";
 import { rowWarningText } from "../warnings";
 
 /**
- * S3's dose tile shows the engine's ROW-scoped warning, and this is the pure
+ * S3's current step shows the engine's ROW-scoped warning, and this is the pure
  * half of that claim.
  *
  * `prep-mode.tsx` renders `rowWarningText(result.warnings, row.concentrate_id)`

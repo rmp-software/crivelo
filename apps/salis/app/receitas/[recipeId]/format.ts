@@ -219,18 +219,3 @@ export function splitSeparators(value: string): string[] {
 export function isMissing(have: boolean | null, coveredByBase: boolean): boolean {
   return have === false && !coveredByBase;
 }
-
-/**
- * S3's "Pronto para usar": every row that doses something has been ticked. A
- * row the base water covers has nothing to dose, so it is pre-satisfied — and a
- * jug whose every row is covered is ready as it is.
- */
-export function isJugReady(
-  rows: readonly { concentrate_id: string; covered_by_base: boolean }[],
-  ticked: readonly string[],
-): boolean {
-  return (
-    rows.length > 0 &&
-    rows.every((row) => row.covered_by_base || ticked.includes(row.concentrate_id))
-  );
-}

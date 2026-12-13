@@ -6,7 +6,6 @@ import {
   dropsUnit,
   formatMl,
   formatWhole,
-  isJugReady,
   isMissing,
   rowNoteKind,
   splitQuantities,
@@ -248,28 +247,5 @@ describe("isMissing (RMP-261)", () => {
     expect(isMissing(false, true)).toBe(false); // covered: no bottle needed
     expect(isMissing(null, false)).toBe(false); // hydration: unknown
     expect(isMissing(true, false)).toBe(false);
-  });
-});
-
-describe("isJugReady (RMP-261)", () => {
-  const rows = [
-    { concentrate_id: "mg", covered_by_base: false },
-    { concentrate_id: "ca", covered_by_base: true },
-    { concentrate_id: "hco3", covered_by_base: true },
-  ];
-
-  it("does not wait on rows the base water covers", () => {
-    expect(isJugReady(rows, [])).toBe(false);
-    expect(isJugReady(rows, ["mg"])).toBe(true);
-  });
-
-  it("is ready at once when every row is covered", () => {
-    expect(isJugReady(rows.map((r) => ({ ...r, covered_by_base: true })), [])).toBe(true);
-  });
-
-  it("still needs every dosed row ticked", () => {
-    const dosed = rows.map((r) => ({ ...r, covered_by_base: false }));
-    expect(isJugReady(dosed, ["mg", "ca"])).toBe(false);
-    expect(isJugReady(dosed, ["mg", "ca", "hco3"])).toBe(true);
   });
 });

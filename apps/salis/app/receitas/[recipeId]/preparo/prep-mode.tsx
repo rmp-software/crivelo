@@ -1,80 +1,104 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@crivelo/ui/button";
 import { cn } from "@crivelo/ui/lib/utils";
-import type { DoseRow } from "@/engine/dosing";
 import type { Recipe } from "@/engine/types";
+import { prepHref } from "../../../concentrados/[concentrateId]/prep-content";
 import { content } from "../../../content";
 import { baseWaterOf, useDeviceStore } from "../../../device-store";
+import { Formula } from "../../../formula";
+import { Icon } from "../../../icons";
 import { Num, Quantities } from "../../../quantities";
-import { TopBar } from "../../../top-bar";
+import { TopBar, titleFocus } from "../../../top-bar";
 import { AppLink } from "../../../use-hash";
 import {
   clampWaterMl,
   dropsUnit,
   formatMl,
   formatWhole,
-  isJugReady,
   isMissing,
   recipeHrefs,
 } from "../format";
-import { PrepareConcentrateLink } from "../recipe-counter";
 import { recipeAsChosen } from "../substitution";
 import { rowWarningText } from "../warnings";
+import {
+  NO_PROGRESS,
+  SHAKE,
+  WATER,
+  doseStepIds,
+  prepReducer,
+  prepView,
+  parseProgress,
+  splitBottleLabel,
+  type PrepAction,
+  type PrepProgress,
+} from "./prep-steps";
 
-/**
- * The dose rows carry a mineral id; the tile wants the salt's full name.
- * Also duplicated from S2, pending the same extraction.
- */
+/** The dose rows carry a mineral id; the step wants the salt's full name. */
 const MINERAL_NAME_BY_ID = new Map(
   content.minerals.map((mineral) => [mineral.id, mineral.name_pt]),
 );
 
+/** One numbered step of the jug, already shaped for the screen. */
+interface Step {
+  id: string;
+  num: number;
+  /** A bottle formula (subscripted), or a plain word for the water / shake. */
+  label: string;
+  isFormula: boolean;
+  strength: string;
+  /** The current card's line under the label. */
+  detail: string;
+  /** The compact row's caption. */
+  note: string;
+  heroValue: string;
+  heroUnit: string;
+  secondary: string;
+  doneValue: string;
+  last: boolean;
+  substitute: boolean;
+  /** The concentrate behind it — the water and the shake have none. */
+  concentrateId?: string;
+  warning?: string;
+}
+
+type Entry = { kind: "step"; step: Step } | { kind: "present"; id: string; label: string };
+
 /**
- * S3 · Modo de preparo — the counter mode.
+ * S3 · Modo de preparo — the counter mode, as an ordered checklist from the
+ * water to the shake (the Claude Design wireframe recorded as
+ * `preparo_design_link` in `docs/specs/salis-v1.md`).
  *
- * One job: get the student through the jug without looking away. Each row of
- * S2 becomes a tile big enough to hit with a wet thumb, it ticks when it is
- * dosed, and the screen stays awake while that happens.
+ * One step is CURRENT (expanded, hero number), the rest are UPCOMING (compact
+ * rows) or DONE (collapsed, muted, still tappable to untick). The sticky bar
+ * in the thumb zone carries the progress and the one action; back lives only
+ * in the top bar.
  *
- * **The numbers are recomputed, not carried.** This screen calls `computeRecipe`
- * itself with the water volume the device store holds — the same input S2 used.
- * Passing the rows through the URL or a context would mean a deep link or a
- * reload mid-prep showed stale drop counts, or none; reading the store means
- * every entry point agrees by construction. The engine is the only place the
- * arithmetic lives (see `engine/dosing.ts`), here as on S2.
+ * **The numbers are recomputed, not carried.** `recipeAsChosen` reads the same
+ * device-store volume, base water and swaps S2 used, so a deep link, a reload
+ * and a push from S2 land on the same drops. The engine is the only place the
+ * arithmetic lives, and which unit leads (`row.display`: <3 or >60 drops → mL
+ * first) is its call, never re-derived here.
  *
- * **Mixing order IS tile order.** `result.rows` comes out of the engine in
- * `recipe.concentrate_ids` order — Juliana's mixing order, as her sheet types
- * it. There is no sort here and no salt list typed into this file: reorder the
- * data and the tiles reorder. The one part of that order this screen depends on
- * — the bicarbonate going in last — is enforced where content enters the
- * system: `scripts/import-content.ts` REJECTS a recipe whose HCO₃ concentrate
- * is not last in `concentrate_ids`, so a reordered spreadsheet fails the import
- * instead of shipping a wrong order. `mixing-order.test.ts` checks the same
- * property on the committed content as a second line of defence.
+ * **Mixing order IS step order.** `result.rows` comes out of the engine in
+ * Juliana's `concentrate_ids` order; the importer rejects a recipe whose
+ * bicarbonate is not last (`mixing-order.test.ts` re-checks the committed
+ * content). No sort and no salt list in this file.
  *
- * **A concentrate the student does not own is DIMMED, never dropped.** Same
- * rule and same visual language as S2 — see `DoseTile`.
+ * **A concentrate the student does not own stays a step** with its drops — a
+ * dashed rule, the flask and the sentence say so, "Preparar concentrado" opens
+ * its prep page with this screen as the `#de=` origin, and "Pular por agora"
+ * moves on while the row keeps its place tagged "Falta". Nothing is disabled.
  *
- * **ROW-scoped warnings only, and that is a decision.** The engine's other
- * three codes (`precipitation_risk`, `kh_below_floor`, `kh_above_ceiling`) are
- * properties of the FINISHED water, not of any bottle: they describe the
- * recipe the student is choosing, which is S2's job, and S2 renders them in the
- * list under the summary (`../recipe-counter.tsx`). Mid-pour they are noise —
- * the jug is already being made and none of the three is actionable with a
- * dropper in hand. The row-scoped pair is the opposite: `high_drop_count` is
- * the single most useful sentence on this screen (put the dropper down, reach
- * for the syringe) and it is about the tile the thumb is on. Reading the split
- * off `warnings.ts` rather than deciding it here is what keeps a sixth code
- * from quietly landing on the wrong screen — hence `rowWarningText`, never a
- * hand-written lookup and never a second copy of the sentence.
+ * **Row-scoped warnings only** (`rowWarningText`), on the current card where
+ * the thumb is. Recipe-scoped warnings are S2's.
  *
- * **Ticks are ephemeral.** ponytail: per-session `useState`, never the device
- * store. A half-ticked prep has no meaning after the app closes — the jug is
- * either made or it is not — so persisting it would buy nothing and cost a
- * migration surface in the one module that must never hold junk.
+ * **Progress is per tab session.** Component state, mirrored to
+ * `sessionStorage` under this screen + volume + base water, so the trip to a
+ * concentrate's prep page and back keeps the ticks. Never the device store: a
+ * half-made jug means nothing after the tab closes.
  */
 export function PrepMode({
   recipe,
@@ -89,373 +113,638 @@ export function PrepMode({
   useScreenWakeLock();
 
   const waterMl = clampWaterMl(state.water_ml);
+  const volume = formatWhole(waterMl);
   const owned = new Set(state.owned_concentrate_ids);
-  // RMP-261: the starting water S2's chip chose, from the same store field.
   const baseWater = baseWaterOf(state);
-  // The swaps S2 applied (RMP-260), read from the same store entry with the
-  // same helper, so this jug is the one S2 showed.
   const result = recipeAsChosen(recipe, state);
   const substituted = result.rows.some((row) => row.substituted_for_mineral_id);
 
-  // `loaded` is false on the hydration render, where the store still holds the
-  // server defaults — an empty shelf. Ownership is therefore UNKNOWN, not
-  // false: `null` until the device has been read, exactly as S2 does it
-  // (`../recipe-counter.tsx` § RecipeCounter). Defaulting to "missing" would
-  // dim every tile for one frame on every cold launch.
+  // `null` until the device has been read: ownership is UNKNOWN on the
+  // hydration render, not false — otherwise every step flashes "missing".
   const haveConcentrate = (concentrateId: string) =>
     loaded ? owned.has(concentrateId) : null;
 
-  const [ticked, setTicked] = useState<readonly string[]>([]);
-  const toggle = (concentrateId: string) =>
-    setTicked((prev) =>
-      prev.includes(concentrateId)
-        ? prev.filter((id) => id !== concentrateId)
-        : [...prev, concentrateId],
-    );
+  const stepIds = doseStepIds(result.rows);
+  // The key names THIS jug: screen, volume, base water and every row's id,
+  // dose and swap. A changed swap, custom recipe or volume is a different key,
+  // so "Dosado" is never restored onto a different count.
+  const signature = result.rows
+    .map(
+      (row) =>
+        `${row.concentrate_id}:${row.covered_by_base ? "c" : row.drops}:${row.substituted_for_mineral_id ?? ""}`,
+    )
+    .join(",");
+  const storageKey = `salis-preparo:${hrefs.preparo}:${waterMl}:${baseWater.id}:${signature}`;
 
-  // A row the base water covers has nothing to dose, so it never waits on a
-  // tick (RMP-261) — otherwise a covered jug could never reach "Pronto".
-  const allDosed = isJugReady(result.rows, ticked);
+  // Progress is tagged with the key it belongs to. Before the device store
+  // loads (and for one render after the key changes) the tag differs and the
+  // screen shows a fresh jug — never another key's ticks.
+  const [saved, setSaved] = useState<{ key: string; progress: PrepProgress }>({
+    key: "",
+    progress: NO_PROGRESS,
+  });
+  const progress = saved.key === storageKey ? saved.progress : NO_PROGRESS;
+  const view = prepView(stepIds, progress);
+
+  // Set by a tap, so the effects below react to the student, not to mount or
+  // to restoring a saved session.
+  const acted = useRef(false);
+  const act = (action: PrepAction) => {
+    acted.current = true;
+    setSaved((prev) => ({
+      key: storageKey,
+      progress: prepReducer(
+        stepIds,
+        prev.key === storageKey ? prev.progress : NO_PROGRESS,
+        action,
+      ),
+    }));
+  };
+
+  // Restore once the device store has loaded (the key is only final then), and
+  // again whenever the key changes. In an effect, not a lazy initialiser:
+  // sessionStorage is client-only and reading it during render would mismatch
+  // the server HTML.
+  useEffect(() => {
+    if (!loaded) return;
+    setSaved({ key: storageKey, progress: readProgress(storageKey) ?? NO_PROGRESS });
+  }, [loaded, storageKey]);
+
+  const currentRef = useRef<HTMLDivElement>(null);
+  const bannerRef = useRef<HTMLHeadingElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!acted.current || !loaded || saved.key !== storageKey) return;
+    writeProgress(storageKey, saved.progress);
+
+    // Focus stays on whatever the student tapped while it still exists (the
+    // primary button, a row). When the tap unmounted it — a row that became
+    // the current card, "Pronto" turning into the "Concluir" link — focus goes
+    // to the new current step, or to the finish banner.
+    const active = document.activeElement;
+    if (!active || active === document.body) {
+      (currentRef.current ?? bannerRef.current)?.focus({ preventScroll: true });
+    }
+
+    // Keep the current card clear of the sticky bar.
+    const card = currentRef.current;
+    const bar = barRef.current;
+    if (card && bar) {
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom > bar.getBoundingClientRect().top || rect.top < 0) {
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        card.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+      }
+    }
+  }, [saved, storageKey, loaded]);
+
+  // Build the entries in mixing order: water, concentrates (a covered row is a
+  // quiet "Já presente" line, not a step), shake.
+  const entries: Entry[] = [
+    {
+      kind: "step",
+      step: {
+        id: WATER,
+        num: 1,
+        label: "Água",
+        isFormula: false,
+        strength: "",
+        detail: `Comece com ${volume} mL de ${baseWater.name_pt}.`,
+        note: baseWater.name_pt,
+        heroValue: volume,
+        heroUnit: "mL",
+        secondary: "",
+        doneValue: `${volume} mL`,
+        last: false,
+        substitute: false,
+      },
+    },
+  ];
+  let num = 1;
+  for (const row of result.rows) {
+    const { formula, strength } = splitBottleLabel(row.label_pt);
+    if (row.covered_by_base) {
+      entries.push({ kind: "present", id: row.concentrate_id, label: formula });
+      continue;
+    }
+    const leadsWithMl = row.display === "ml";
+    const drops = `${formatWhole(row.drops)} ${dropsUnit(row.drops)}`;
+    const ml = `${formatMl(row.ml)} mL`;
+    const name = MINERAL_NAME_BY_ID.get(row.mineral_id) ?? "";
+    // Bicarbonate goes in last; read off the row's ion, never an id list.
+    const last = row.ion === "HCO3";
+    entries.push({
+      kind: "step",
+      step: {
+        id: row.concentrate_id,
+        num: ++num,
+        label: formula,
+        isFormula: true,
+        strength,
+        detail: name,
+        note: last ? `por último · ${name}` : name,
+        heroValue: leadsWithMl ? formatMl(row.ml) : formatWhole(row.drops),
+        heroUnit: leadsWithMl ? "mL" : dropsUnit(row.drops),
+        secondary: leadsWithMl ? `≈ ${drops}` : ml,
+        doneValue: leadsWithMl ? ml : drops,
+        last,
+        substitute: Boolean(row.substituted_for_mineral_id),
+        concentrateId: row.concentrate_id,
+        warning: rowWarningText(result.warnings, row.concentrate_id),
+      },
+    });
+  }
+  entries.push({
+    kind: "step",
+    step: {
+      id: SHAKE,
+      num: ++num,
+      label: "Agite",
+      isFormula: false,
+      strength: "",
+      detail: "Agite 10 s. Pronto para usar.",
+      note: "Agite 10 s. Pronto para usar.",
+      heroValue: "10",
+      heroUnit: "s",
+      secondary: "tampe e agite",
+      doneValue: "10 s",
+      last: false,
+      substitute: false,
+    },
+  });
+
+  const isDone = (id: string) =>
+    id === SHAKE ? progress.finished : progress.done.includes(id);
+  const isStepMissing = (step: Step) =>
+    step.concentrateId !== undefined &&
+    isMissing(haveConcentrate(step.concentrateId), false) &&
+    !isDone(step.id);
+  const currentStep = entries.find(
+    (entry): entry is { kind: "step"; step: Step } =>
+      entry.kind === "step" && entry.step.id === view.current,
+  )?.step;
+  const currentMissing = currentStep ? isStepMissing(currentStep) : false;
 
   return (
-    <>
-      <TopBar
-        title={recipe.name_pt}
-        subtitle={`Para ${formatWhole(waterMl)} mL${substituted ? " · com substituição" : ""}`}
-        // The wireframe draws this control as ✕; it is a chevron here because
-        // `TopBar` owns the back control's shape and every pushed screen in the
-        // app uses the same one. It goes back to S2 rather than to the list:
-        // leaving modo de preparo lands on the recipe it was entered from.
-        backHref={hrefs.self}
-      />
-      <div className="flex flex-col gap-4 px-gutter pt-1 pb-8">
-        {/* Which water this jug assumes (RMP-261) — the first step of the
-            mixing order, and the one input S3 does not otherwise show. A body
-            line, not the subtitle: the bar truncates, and the water's name next
-            to "com substituição" would be the part that went. */}
+    <div className="flex min-h-full flex-col">
+      <TopBar title="Modo de preparo" backHref={hrefs.self} />
+
+      <div className="flex flex-col gap-1 px-gutter pb-3">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="text-h3 font-semibold text-fg">{recipe.name_pt}</h2>
+          {/* 13px/20px: the wireframe's volume chip, off the data scale. */}
+          <span className="rounded-xs bg-surface-sunken px-2 font-mono text-[13px]/5 text-fg-2">
+            <Quantities text={`Para ${volume} mL`} />
+          </span>
+          {substituted && (
+            <span className="rounded-xs bg-surface-sunken px-2 text-caption text-fg-2">
+              com substituição
+            </span>
+          )}
+        </div>
         <p className="text-body-sm text-fg-2">
-          <Quantities
-            text={`Comece com ${formatWhole(waterMl)} mL de ${baseWater.name_pt}.`}
-          />{" "}
           Toque em cada concentrado depois de dosar.
         </p>
+      </div>
 
-        <ol className="flex flex-col gap-3">
-          {result.rows.map((row) => {
-            const have = haveConcentrate(row.concentrate_id);
-            const done = ticked.includes(row.concentrate_id);
+      <div className="flex flex-1 flex-col gap-2 px-gutter pb-3">
+        {view.ready && (
+          <div
+            role="status"
+            className="mb-2 flex flex-col items-center gap-2 rounded-lg bg-success-soft px-4 py-5 text-center"
+          >
+            <span className="text-success-ink">
+              <Icon name="circle-check" size={40} />
+            </span>
+            <h2
+              ref={bannerRef}
+              tabIndex={-1}
+              className={cn("text-h1 font-semibold text-success-ink", titleFocus)}
+            >
+              Água pronta
+            </h2>
+            <p className="font-mono text-data-sm text-fg">
+              <Num>{volume}</Num> mL · {recipe.name_pt}
+            </p>
+            <p className="text-body-sm text-fg-2">
+              Todos os concentrados foram dosados na ordem certa.
+            </p>
+          </div>
+        )}
+
+        {view.incomplete && (
+          <div role="status" className="mb-2 flex items-start gap-3 rounded-lg bg-warning-soft p-4">
+            <span className="text-warning-ink">
+              <Icon name="triangle-alert" size={20} />
+            </span>
+            <div className="flex flex-col gap-0.5">
+              <h2
+                ref={bannerRef}
+                tabIndex={-1}
+                className={cn("text-label font-semibold text-warning-ink", titleFocus)}
+              >
+                Água incompleta
+              </h2>
+              <p className="text-body-sm text-fg">
+                {view.skippedOpen === 1
+                  ? "Falta dosar um concentrado. Prepare-o e volte a este passo."
+                  : `Falta dosar ${formatWhole(view.skippedOpen)} concentrados. Prepare-os e volte a estes passos.`}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <ol aria-label="Passos do preparo" className="flex flex-col gap-2">
+          {entries.map((entry) => {
+            if (entry.kind === "present") {
+              return (
+                <li key={entry.id} className="flex min-h-tap-min items-center gap-3 px-4 py-1">
+                  <span aria-hidden className="h-0.5 w-6 shrink-0 bg-border-strong" />
+                  <span className="flex flex-1 items-baseline gap-2 text-fg-3">
+                    <Formula formula={entry.label} className="text-[15px] font-medium" />
+                    <span className="text-caption">Já presente</span>
+                  </span>
+                </li>
+              );
+            }
+            const { step } = entry;
+            const current = step.id === view.current;
+            const missing = isStepMissing(step);
             return (
-              <li key={row.concentrate_id} className="flex flex-col gap-1.5">
-                <DoseTile
-                  row={row}
-                  have={have}
-                  done={done}
-                  onToggle={() => toggle(row.concentrate_id)}
-                  warning={rowWarningText(result.warnings, row.concentrate_id)}
-                />
-                {/* S2's way out of a missing bottle, returning here. Beside
-                    the tile, not in it: the tile is a <button>, and a link
-                    inside a button is invalid HTML. */}
-                {isMissing(have, row.covered_by_base) && !done && (
-                  <PrepareConcentrateLink
-                    concentrateId={row.concentrate_id}
-                    origin={hrefs.preparo}
-                    className="rounded-lg"
+              <li key={step.id} aria-current={current ? "step" : undefined}>
+                {current ? (
+                  <CurrentStep
+                    ref={currentRef}
+                    step={step}
+                    missing={missing}
+                    prepLink={
+                      missing && step.concentrateId
+                        ? prepHref(step.concentrateId, hrefs.preparo)
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <StepRow
+                    step={step}
+                    done={isDone(step.id)}
+                    missing={missing}
+                    onToggle={() => act({ type: "toggle", id: step.id })}
                   />
                 )}
               </li>
             );
           })}
         </ol>
-
-        {/* The last step, and the one the screen ends on. It is always on
-            screen — a student mid-count must not have to scroll to learn the
-            jug still needs shaking — and it fills in once every tile is ticked,
-            which is the only moment it is an instruction rather than a preview. */}
-        <p
-          aria-live="polite"
-          className={cn(
-            "flex min-h-tap-min items-center rounded-lg px-4 py-3 text-body",
-            allDosed
-              ? "bg-success-soft font-semibold text-success-ink"
-              : "bg-surface-sunken text-fg-2",
-          )}
-        >
-          Agite 10 s. Pronto para usar.
-        </p>
-
-        <Button asChild size="lg" className="h-tap-min w-full text-body">
-          <AppLink href={hrefs.self}>Concluir</AppLink>
-        </Button>
       </div>
-    </>
+
+      {/* The thumb zone: progress and the one action, always on screen. */}
+      <div
+        ref={barRef}
+        className="sticky bottom-0 flex flex-col gap-3 border-t border-border bg-surface px-gutter pt-3 pb-6"
+      >
+        <div className="flex items-center gap-3">
+          <div aria-hidden className="flex flex-1 gap-1">
+            {stepIds.map((id) => (
+              <span
+                key={id}
+                className={cn(
+                  "h-1 flex-1 rounded-full",
+                  isDone(id) ? "bg-brand" : id === view.current ? "bg-brand/40" : "bg-border-strong",
+                )}
+              />
+            ))}
+          </div>
+          <p aria-live="polite" className="font-mono text-data-sm text-fg-2">
+            {view.doneCount} de {view.total}
+            <span className="sr-only"> dosados</span>
+          </p>
+          {!progress.finished && (
+            <Button
+              variant="ghost"
+              className="h-tap-min gap-1 px-2 text-body-sm font-semibold text-fg"
+              onClick={() =>
+                act({
+                  type: "finishAll",
+                  missing: result.rows
+                    .filter(
+                      (row) =>
+                        !row.covered_by_base &&
+                        isMissing(haveConcentrate(row.concentrate_id), false),
+                    )
+                    .map((row) => row.concentrate_id),
+                })
+              }
+            >
+              Concluir agora
+              <Icon name="chevron-right" size={18} />
+            </Button>
+          )}
+        </div>
+        {currentMissing && (
+          <Button
+            variant="ghost"
+            className="h-tap-min w-full text-body font-semibold text-fg"
+            onClick={() => act({ type: "skip" })}
+          >
+            Pular por agora
+          </Button>
+        )}
+        {progress.finished ? (
+          <Button asChild size="lg" className="h-13 w-full text-body font-semibold no-underline">
+            <AppLink href={hrefs.self} onClick={() => clearProgress(storageKey)}>
+              Concluir
+            </AppLink>
+          </Button>
+        ) : (
+          <Button
+            size="lg"
+            className="h-13 w-full text-body font-semibold"
+            onClick={() => act({ type: "dose" })}
+          >
+            {view.current === SHAKE ? (
+              "Pronto"
+            ) : (
+              <>
+                <Icon name="check" size={20} />
+                Marcar como dosado
+              </>
+            )}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The step label: a bottle formula with real subscripts, or a plain word. */
+function StepLabel({ step, className }: { step: Step; className: string }) {
+  return step.isFormula ? (
+    <Formula formula={step.label} className={className} />
+  ) : (
+    <span className={className}>{step.label}</span>
   );
 }
 
 /**
- * One concentrate, as a tile to hit and tick.
- *
- * A real `<button>` — focusable, keyboard-operable (Enter and Space come free),
- * and announced with its pressed state — rather than a div with a click
- * handler. `aria-pressed` carries "dosed"; the check mark is decorative, since
- * a tick drawn in a corner is not a label.
- *
- * `min-h-24` (96 px) over the 44 px floor: this is the whole point of modo
- * preparo, and the tile is aimed at with the hand that is holding the dropper.
- * The floor still appears as `min-h-tap-min` on the band inside it.
- *
- * Which unit leads is the ENGINE's call (`row.display`), exactly as on S2 —
- * under 3 drops and over 60 the millilitres lead. Re-deriving it here is how
- * the two screens would start disagreeing about the same jug.
- *
- * **A concentrate the student does not own is DIMMED — never hidden, never
- * disabled.** Same treatment as S2's `DoseRowCard`: the identity goes to
- * `text-fg-3` and the border becomes the dashed warning rule, drawn as an inset
- * `outline` so flipping it on hydration costs no layout. The drop count stays
- * at full ink and the tile stays tappable, because "never block a brew" means
- * a student who is one bottle short still works through the ones they have and
- * still sees what the missing one would have taken.
- *
- * **The row's engine warning renders as a band UNDER the tile's two columns.**
- * Same copy and the same `bg-warning-soft` / `text-warning-ink` as S2's note
- * band, because the two screens describe one jug and must not describe it in
- * two voices. Its POSITION is the one thing that differs, and deliberately: on
- * S2 the band is the row's footer, edge to edge; here it sits inside the tile's
- * own padding, below both the identity and the numbers. Below, because the
- * sentence is a footnote to the whole tile and the hero drop count is the
- * reason this screen exists — anything beside or above it competes with the one
- * number a student mid-pour is looking for. Inside the padding, because the
- * tile is a `<button>` whose whole surface is the tap target, and a band bled
- * to its edges would read as a second, separate control.
- *
- * **It does not collide with the missing-concentrate signal, which lives on the
- * PERIMETER.** Missing is a dashed 1,5 px rule on the tile's edge with the
- * identity dimmed and no words of its own; the warning is a solid filled block
- * with a sentence in it, inset from that edge. Same colour family on purpose —
- * both are "pay attention to this bottle" — but one is a border and one is a
- * paragraph, so a tile that is BOTH (no bottle on the shelf AND over the drop
- * ceiling) reads as two facts: a dashed tile saying "you do not have this", and
- * a band inside it saying "and it would take a syringe". Neither one swallows
- * the other, and the drop count behind both stays at full ink.
- *
- * **A ticked tile keeps the band's SPACE and drops its ink** (`invisible`, the
- * same primitive S2's empty note band uses). Once the concentrate is dosed the
- * instruction is spent — "reach for the syringe" is about a pour that already
- * happened — so leaving it lit competes with the success state for a tile that
- * is finished. But removing the box would shorten the tile on tick, and every
- * tile below it would jump up under the thumb that just tapped — on the one
- * screen operated with wet hands, mid-pour, where the next tap is already on
- * its way down. Hidden, not removed.
+ * The expanded card: number, label, salt name, the hero number with the other
+ * unit beside it, the row warning (wrapping, never truncated — its number is
+ * the instruction) and, for a bottle the student does not own, the words and
+ * the way to make it. Not a control itself: the bar's button doses it.
+ * `tabIndex={-1}` so focus can land here when the tapped control unmounts.
  */
-function DoseTile({
-  row,
-  have,
-  done,
-  onToggle,
-  warning,
+function CurrentStep({
+  ref,
+  step,
+  missing,
+  prepLink,
 }: {
-  row: DoseRow;
-  /** `null` before the device state loads: neither owned nor missing. */
-  have: boolean | null;
-  done: boolean;
-  onToggle: () => void;
-  /** This row's engine warning in Juliana's Portuguese, if it raised one. */
-  warning: string | undefined;
+  ref: Ref<HTMLDivElement>;
+  step: Step;
+  missing: boolean;
+  prepLink: string | undefined;
 }) {
-  // Only a KNOWN absence dims the tile. Unknown reads as the plain tile, which
-  // claims nothing either way, and a covered row needs no bottle (RMP-261). A
-  // ticked tile has been dosed, so its success state wins: there is nothing
-  // left to warn about.
-  const missing = isMissing(have, row.covered_by_base) && !done;
-  const leadsWithMl = row.display === "ml";
-  // Bicarbonate goes in last, and the tile says so where the student is
-  // looking. Read off the row's ION, not off a list of concentrate ids typed
-  // into this file: the day Juliana adds a second bicarbonate stock, or renames
-  // one, this keeps telling the truth. The ORDER is the data's (see PrepMode);
-  // this is only the label that names it.
-  const last = row.ion === "HCO3";
-
-  // RMP-261: the starting water already holds this ion. Nothing to pour, so
-  // nothing to tick — a plain card, not a button, in S2's quiet note style.
-  if (row.covered_by_base) {
-    return (
-      <div className="flex w-full flex-col gap-2.5 rounded-lg border border-border bg-surface px-4 py-3.5">
-        <span className="flex w-full items-center gap-4">
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-mono text-data-md font-medium text-fg-2">
-              <Quantities text={row.label_pt} />
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className={cn(
+        "overflow-hidden rounded-lg border-[1.5px] bg-surface shadow-sm",
+        titleFocus,
+        missing ? "border-dashed border-warning" : "border-brand",
+      )}
+    >
+      <div className="flex flex-col gap-3 p-4">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden
+            className="grid size-7 shrink-0 place-items-center rounded-xs bg-brand font-mono text-data-sm font-semibold text-fg-inverse"
+          >
+            {step.num}
+          </span>
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <StepLabel step={step} className="text-xl font-semibold text-fg" />
+            {step.strength && (
+              <span className="font-mono text-[13px] text-fg-3">
+                <Num>{step.strength}</Num>
+              </span>
+            )}
+          </span>
+          {step.substitute && (
+            <span className="rounded-xs bg-surface-sunken px-2 py-0.5 text-caption text-fg-2">
+              (substituto)
             </span>
-            <span className="line-clamp-2 text-body-sm text-fg-3">
-              {MINERAL_NAME_BY_ID.get(row.mineral_id)}
+          )}
+          {step.last && (
+            <span className="rounded-xs bg-brand-soft px-2 py-0.5 text-caption font-semibold text-brand-soft-ink">
+              por último
             </span>
+          )}
+        </div>
+        <p className="text-body-sm text-fg-2">
+          <Quantities text={step.detail} />
+        </p>
+        <div className="flex items-end justify-between gap-3">
+          <span className="flex items-baseline gap-1.5">
+            <span className="font-mono text-data-hero font-medium text-fg">
+              <Num>{step.heroValue}</Num>
+            </span>
+            <span className="font-mono text-data-md text-fg-2">{step.heroUnit}</span>
           </span>
-          <span className="shrink-0 text-body-sm font-semibold text-fg-2">
-            Já presente
-          </span>
-        </span>
-        {warning !== undefined && (
-          <span className="block w-full truncate rounded-md bg-surface-sunken px-3 py-1.5 text-body-sm text-fg-2">
-            <Quantities text={warning} />
-          </span>
+          {step.secondary && (
+            <span className="pb-1.5 text-right font-mono text-base text-fg-2">
+              <Quantities text={step.secondary} />
+            </span>
+          )}
+        </div>
+        {step.warning !== undefined && (
+          <p
+            role="note"
+            className="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-body-sm font-semibold text-warning-ink"
+          >
+            <Icon name="triangle-alert" size={18} />
+            <span>
+              <Quantities text={step.warning} />
+            </span>
+          </p>
         )}
       </div>
+      {missing && prepLink && (
+        <div className="flex flex-col gap-3 bg-warning-soft px-4 py-3">
+          <p className="flex items-start gap-2 text-body-sm font-semibold text-warning-ink">
+            <Icon name="flask-conical" size={18} />
+            Você não tem este concentrado.
+          </p>
+          {/* The S2 mechanism: `#de=` names this screen, and the prep page's
+              back link pops history to return here. */}
+          <Button
+            asChild
+            variant="outline"
+            className="h-tap-min w-full text-body-sm font-semibold text-fg no-underline"
+          >
+            <Link href={prepLink} scroll={false}>
+              Preparar concentrado
+              <Icon name="chevron-right" size={18} />
+            </Link>
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * An upcoming or done step, as ONE `<button>` whichever state it is in, so a
+ * tick or untick keeps the same DOM node and keyboard focus stays put.
+ * The upcoming shake is not tappable: it can only be confirmed once current.
+ */
+function StepRow({
+  step,
+  done,
+  missing,
+  onToggle,
+}: {
+  step: Step;
+  done: boolean;
+  missing: boolean;
+  onToggle: () => void;
+}) {
+  const shake = step.id === SHAKE;
+  const doneWord = shake ? "Feito" : "Dosado";
+  // State-free: `aria-pressed` already says dosed / not dosed. The compact row
+  // only marks a warning and a swap; their full text is on the current card,
+  // so the name carries it for a screen reader.
+  const ariaLabel =
+    `${step.label}, ${step.doneValue}` +
+    (step.substitute ? ", substituto" : "") +
+    (missing ? ", falta" : "") +
+    (step.warning !== undefined && !done ? `. ${step.warning}` : "");
+  const markers = (
+    <>
+      {step.substitute && (
+        <span className="text-caption text-fg-3">(substituto)</span>
+      )}
+      {/* Dosed: the instruction is spent, as on the old tile. */}
+      {step.warning !== undefined && !done && (
+        <span aria-hidden className="text-warning-ink">
+          <Icon name="triangle-alert" size={16} />
+        </span>
+      )}
+    </>
+  );
+
+  const focus =
+    "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
+
+  if (done) {
+    return (
+      <button
+        type="button"
+        aria-pressed
+        aria-label={ariaLabel}
+        onClick={onToggle}
+        className={cn(
+          "flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-lg px-4 py-1 text-left",
+          focus,
+        )}
+      >
+        <span
+          aria-hidden
+          className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-sunken text-fg-2"
+        >
+          <Icon name="check" size={14} stroke={2.25} />
+        </span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <StepLabel step={step} className="text-[15px] font-medium text-fg-2" />
+          <span className="text-caption text-fg-3">{doneWord}</span>
+          {markers}
+        </span>
+        <span className="font-mono text-data-sm text-fg-3">
+          <Quantities text={step.doneValue} />
+        </span>
+      </button>
     );
   }
+
+  const body = (
+    <>
+      <span
+        aria-hidden
+        className="grid size-6 shrink-0 place-items-center rounded-xs border-[1.5px] border-border-strong font-mono text-data-xs font-semibold text-fg-2"
+      >
+        {step.num}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center gap-2">
+          <StepLabel step={step} className="text-base font-semibold text-fg" />
+          {markers}
+        </span>
+        <span className="truncate text-caption text-fg-3">
+          <Quantities text={step.note} />
+        </span>
+      </span>
+      {missing && (
+        <span className="rounded-xs bg-warning-soft px-1.5 py-0.5 text-caption font-semibold text-warning-ink">
+          Falta
+        </span>
+      )}
+      <span className="flex items-baseline gap-1 font-mono text-fg">
+        <span className="text-2xl font-medium">
+          <Num>{step.heroValue}</Num>
+        </span>
+        <span className="text-data-xs text-fg-3">{step.heroUnit}</span>
+      </span>
+    </>
+  );
+  const shape = cn(
+    "flex min-h-15 w-full items-center gap-3 rounded-lg bg-surface px-4 py-2 text-left",
+    missing
+      ? "border-[1.5px] border-dashed border-warning"
+      : "border border-border",
+  );
+
+  if (shake) return <div className={shape}>{body}</div>;
 
   return (
     <button
       type="button"
-      aria-pressed={done}
+      aria-pressed={false}
+      aria-label={ariaLabel}
       onClick={onToggle}
-      className={cn(
-        "flex w-full min-h-24 cursor-pointer flex-col justify-center gap-2.5 rounded-lg border px-4 py-3.5 text-left transition-colors",
-        // No `outline-none` anywhere near this: in Tailwind v4 it sets
-        // `--tw-outline-style: none`, which `outline-2` then reads — and the
-        // ring silently stops painting. See `top-bar.tsx` for the same trap.
-        "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-        "active:scale-[.99]",
-        done
-          ? "border-success bg-success-soft"
-          : missing
-            ? // S2's exact rule: a transparent 1 px border keeps the box the
-              // same height, and the 1,5 px dashed warning rule is an inset
-              // outline, which takes no space to flip on hydration.
-              "border-transparent bg-surface outline-[1.5px] outline-dashed outline-warning -outline-offset-[1.5px]"
-            : "border-border bg-surface shadow-xs",
-      )}
+      className={cn(shape, "cursor-pointer motion-safe:active:scale-[.99]", focus)}
     >
-      <span className="flex w-full items-center gap-4">
-        <Check done={done} />
-
-        <span className="flex min-w-0 flex-1 flex-col">
-          {/* label_pt verbatim, as on S2 and S4: it is what the student wrote on
-              the bottle, so it has to match the sticker they are reading. */}
-          <span
-            className={cn(
-              "truncate font-mono text-data-md font-medium",
-              done ? "text-success-ink" : missing ? "text-fg-3" : "text-fg",
-            )}
-          >
-            <Quantities text={row.label_pt} />
-          </span>
-          <span
-            className={cn(
-              "line-clamp-2 text-body-sm",
-              done ? "text-success-ink" : "text-fg-3",
-            )}
-          >
-            {MINERAL_NAME_BY_ID.get(row.mineral_id)}
-          </span>
-          {/* RMP-260: its own line, like "por último". Beside the label it
-              truncated the sticker; beside the name it truncated the salt
-              ("Bicarbonato d…") — and which bicarbonate is the whole point. */}
-          {row.substituted_for_mineral_id && (
-            <span
-              className={cn(
-                "text-body-sm",
-                done ? "text-success-ink" : "text-fg-3",
-              )}
-            >
-              (substituto)
-            </span>
-          )}
-          {last && (
-            <span
-              className={cn(
-                "truncate text-body-sm font-semibold",
-                done ? "text-success-ink" : "text-fg-2",
-              )}
-            >
-              por último
-            </span>
-          )}
-        </span>
-
-        <span className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="flex items-baseline gap-1.5">
-            <span
-              className={cn(
-                "font-mono text-data-lg font-medium",
-                done ? "text-success-ink" : "text-fg",
-              )}
-            >
-              <Num>{leadsWithMl ? formatMl(row.ml) : formatWhole(row.drops)}</Num>
-            </span>
-            <span
-              className={cn(
-                "font-mono text-data-xs",
-                done ? "text-success-ink" : "text-fg-3",
-              )}
-            >
-              {leadsWithMl ? "mL" : dropsUnit(row.drops)}
-            </span>
-          </span>
-          <span
-            className={cn(
-              "font-mono text-data-xs",
-              done ? "text-success-ink" : "text-fg-3",
-            )}
-          >
-            <Num>
-              {leadsWithMl ? formatWhole(row.drops) : formatMl(row.ml)}
-            </Num>{" "}
-            {leadsWithMl ? dropsUnit(row.drops) : "mL"}
-          </span>
-        </span>
-      </span>
-
-      {/* The engine's row-scoped sentence, from the module S2 reads it out
-          of (`../warnings.ts`) — never re-worded here, and never re-derived
-          from `row.high_drop_count`: the copy and the scope split live in one
-          place so the two screens cannot drift. `truncate` makes the band's
-          line count a constant rather than a function of the volume, the
-          calibration and the frame width, exactly as on S2. */}
-      {warning !== undefined && (
-        <span
-          className={cn(
-            "block w-full truncate rounded-md bg-warning-soft px-3 py-1.5 text-body-sm text-warning-ink",
-            // Dosed: the space stays, the ink goes. See the note above on
-            // why the tile must not change height on tick.
-            done && "invisible",
-          )}
-        >
-          <Quantities text={warning} />
-        </span>
-      )}
+      {body}
     </button>
   );
 }
 
-/**
- * The tile's tick: an empty ring before, a filled check after.
- *
- * Decorative. `aria-pressed` on the tile is what carries the state to a screen
- * reader, and colour is never the only signal — the mark itself appears.
- */
-function Check({ done }: { done: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-9 shrink-0 place-items-center rounded-full border-[1.5px]",
-        done
-          ? "border-success bg-success text-fg-inverse"
-          : "border-border-strong bg-surface text-transparent",
-      )}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="size-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M20 6 9 17l-5-5" />
-      </svg>
-    </span>
-  );
+/** The saved progress for this screen, or `null` (none, blocked storage, malformed). */
+function readProgress(key: string): PrepProgress | null {
+  try {
+    return parseProgress(window.sessionStorage.getItem(key));
+  } catch {
+    // Private mode or blocked storage: the session simply starts fresh.
+    return null;
+  }
+}
+
+function writeProgress(key: string, progress: PrepProgress): void {
+  try {
+    // `finished` is not persisted: reopening resumes at the shake.
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify({ done: progress.done, skipped: progress.skipped }),
+    );
+  } catch {
+    // Same as above: progress just won't survive the prep-page round trip.
+  }
+}
+
+function clearProgress(key: string): void {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Nothing to clear if storage is unavailable.
+  }
 }
 
 /**

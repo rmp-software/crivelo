@@ -3,7 +3,7 @@ import { computeRecipe } from "@/engine/dosing";
 import { content } from "../../../content";
 
 /**
- * S3 enforces the mixing order as TILE ORDER, and the tiles are
+ * S3 enforces the mixing order as STEP ORDER, and the steps are
  * `computeRecipe(...).rows` in sequence — `prep-mode.tsx` does not sort and
  * does not name a salt. So "bicarbonate last" is a claim about the DATA, and
  * this is where it is checked: against Juliana's committed content, every
