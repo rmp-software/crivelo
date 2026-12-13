@@ -19,6 +19,7 @@ function templateSources(): Sources {
     base_waters: read("base_waters.csv"),
     guards: read("guards.csv"),
     lessons: read("lessons.csv"),
+    contacts: read("contacts.csv"),
   };
 }
 
@@ -298,6 +299,30 @@ describe("lessons", () => {
     const lesson = content.lessons.find((l) => l.id === "como-preparar-concentrados")!;
     expect(lesson.body_md).toContain("\n");
     expect(lesson.body_md).toMatch(/1\. Pese o sal/);
+  });
+});
+
+describe("contacts", () => {
+  it("omits every blank value, so the shipped template has no links", () => {
+    expect(importWith({}).content.contacts).toEqual({});
+  });
+
+  it("keeps filled values and rejects malformed or unknown ones", () => {
+    const ok = importWith({
+      contacts: "key;value\ninstagram_url;https://example.test/ig\nyoutube_url;\nemail;a@example.test",
+    });
+    expect(messages(ok.report)).toBe("");
+    expect(ok.content.contacts).toEqual({
+      instagram_url: "https://example.test/ig",
+      email: "a@example.test",
+    });
+
+    const bad = importWith({
+      contacts: "key;value\ninstagram_url;instagram.com/x\nemail;nope\ntiktok_url;https://x.test",
+    });
+    expect(messages(bad.report)).toMatch(/must be a full https:\/\/ URL/);
+    expect(messages(bad.report)).toMatch(/is not an email address/);
+    expect(messages(bad.report)).toMatch(/unknown key "tiktok_url"/);
   });
 });
 

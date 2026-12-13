@@ -1,9 +1,32 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { Contacts } from "@/engine/types";
 import { content } from "../content";
+import { ContactLinks } from "./contact-links";
 import { LessonBody } from "./lesson-body";
 import { PLANE_LESSON_ID, lessons, sortLessons } from "./lessons";
+
+describe("ContactLinks", () => {
+  const renderLinks = (contacts: Contacts) =>
+    renderToStaticMarkup(createElement(ContactLinks, { contacts }));
+
+  it("renders nothing while every contact is blank", () => {
+    expect(renderLinks({})).toBe("");
+  });
+
+  it("renders each filled link, with the email as visible mailto text", () => {
+    const html = renderLinks({
+      instagram_url: "https://example.test/ig",
+      youtube_url: "https://example.test/yt",
+      email: "juliana@example.test",
+    });
+    expect(html).toContain('href="https://example.test/ig"');
+    expect(html).toContain('href="https://example.test/yt"');
+    expect(html).toContain('href="mailto:juliana@example.test"');
+    expect(html).toContain(">juliana@example.test</a>");
+  });
+});
 
 const render = (markdown: string) =>
   renderToStaticMarkup(createElement(LessonBody, { markdown }));
@@ -26,7 +49,7 @@ describe("LessonBody", () => {
     const html = render(
       "## Título\n\nPrimeiro parágrafo.\n\nSegundo **forte**.\n\n- um\n- dois\n\n1. passo\n2. outro",
     );
-    expect(html).toContain("<h2");
+    expect(html).toContain("<h4");
     expect(html.match(/<p /g)).toHaveLength(2);
     expect(html).toContain("<strong");
     expect(html.match(/<li /g)).toHaveLength(4);
@@ -47,10 +70,11 @@ describe("LessonBody", () => {
     expect(html).toContain("Primeira linha<br/>");
   });
 
-  it("caps deep headings at h3 so the outline never skips a level", () => {
-    const html = render("##### Cinco\n\n###### Seis");
-    expect(html).not.toMatch(/<h[4-6]/);
-    expect(html.match(/<h3 /g)).toHaveLength(2);
+  it("nests headings under the accordion's h3 and caps them at h5", () => {
+    const html = render("# Um\n\n##### Cinco\n\n###### Seis");
+    expect(html).not.toMatch(/<h[1-36]/);
+    expect(html.match(/<h4 /g)).toHaveLength(1);
+    expect(html.match(/<h5 /g)).toHaveLength(2);
   });
 
   it("drops images", () => {

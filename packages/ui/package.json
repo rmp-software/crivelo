@@ -19,6 +19,7 @@
     "./dialog": "./src/ui/dialog.tsx",
     "./sheet": "./src/ui/sheet.tsx",
     "./alert-dialog": "./src/ui/alert-dialog.tsx",
+    "./accordion": "./src/ui/accordion.tsx",
     "./sonner": "./src/ui/sonner.tsx",
     "./styles/shadcn-theme.css": "./src/styles/shadcn-theme.css"
   },

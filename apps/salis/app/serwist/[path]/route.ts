@@ -31,9 +31,8 @@ import { content } from "../../content";
  * request, which the precache CAN serve. Precaching the documents is therefore
  * what closes the gap — and it is also why `generateStaticParams` is not needed
  * on the recipe and concentrate segments: the worker fetches each URL once at
- * install time, server render and all. (`/aprender/[lessonId]` does prerender
- * its lessons, with `dynamicParams = false`, because lessons are pure static
- * text; the precache entries below cover it the same way.)
+ * install time, server render and all. (`/aprender` is one page — every FAQ
+ * entry is an accordion item on it — so the single entry covers them all.)
  *
  * Derived from `content`, never hand-listed, so a recipe Juliana adds to the
  * sheet is precached by virtue of being in it.
@@ -57,7 +56,6 @@ const appRoutes = [
   ...content.concentrates.map(
     (concentrate) => `/concentrados/${concentrate.id}`,
   ),
-  ...content.lessons.map((lesson) => `/aprender/${lesson.id}`),
 ];
 
 /**

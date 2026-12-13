@@ -187,6 +187,26 @@ export interface BaseWater extends RawBaseWater {
 export type Lesson = RawLesson;
 
 /**
+ * Tab `Contatos` — Juliana's social links, a flat `key;value` sheet like
+ * `Limites`. Every key is optional and a blank cell is OMITTED from the JSON,
+ * so `/aprender` renders the block only once at least one value exists.
+ */
+export interface Contacts {
+  /** Absolute https URL of her Instagram profile. */
+  instagram_url?: string;
+  /** Absolute https URL of her YouTube channel. */
+  youtube_url?: string;
+  /** Plain address, rendered as text with a `mailto:` link. */
+  email?: string;
+}
+
+export const CONTACT_KEYS = [
+  "instagram_url",
+  "youtube_url",
+  "email",
+] as const satisfies readonly (keyof Contacts)[];
+
+/**
  * Thresholds from the `Limites` tab. Required keys are listed explicitly so a
  * missing one fails the import rather than defaulting silently — a silent
  * default here would mean a guard that never fires.
@@ -226,4 +246,5 @@ export interface Content {
   base_waters: BaseWater[];
   guards: Guards;
   lessons: Lesson[];
+  contacts: Contacts;
 }
