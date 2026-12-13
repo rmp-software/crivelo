@@ -116,15 +116,26 @@ export function prepHref(concentrateId: string, origin: string): string {
 /**
  * The origin {@link prepHref} stored, or `null` (none, or not an in-app path).
  *
- * Only a same-origin absolute path is honoured: the fragment is anyone's to
- * write, and `//host` or `/\host` would turn the back button into a link off
- * the app.
+ * Only a same-origin path is honoured: the fragment is anyone's to write. The
+ * check is the URL parser's own verdict, not a prefix test — the parser strips
+ * tabs and newlines and reads a backslash as `/`, so a `/` + TAB + `/evil.com`
+ * or `/\evil.com` both become `//evil.com` — a test on the raw string misses
+ * them. A value the parser rejects outright (`//[`) is refused too.
+ * The NORMALISED path is returned, so the link never carries what was parsed
+ * away.
  */
+const ORIGIN_BASE = "https://salis.invalid";
+
 export function originFromHash(hash: string | null): string | null {
   if (!hash) return null;
   const origin = new URLSearchParams(hash.slice(1)).get("de");
-  if (!origin || origin[0] !== "/" || origin[1] === "/" || origin[1] === "\\") {
+  if (!origin?.startsWith("/")) return null;
+  let url: URL;
+  try {
+    url = new URL(origin, ORIGIN_BASE);
+  } catch {
     return null;
   }
-  return origin;
+  if (url.origin !== ORIGIN_BASE) return null;
+  return url.pathname + url.search + url.hash;
 }

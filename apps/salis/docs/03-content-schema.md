@@ -105,8 +105,8 @@ at least one value is present.
 
 | Key | Value | Validation |
 | --- | --- | --- |
-| instagram_url | profile URL | full `https://` URL |
-| youtube_url | channel URL | full `https://` URL |
+| instagram_url | profile URL | full `https://` URL on `instagram.com` (or `www.`) |
+| youtube_url | channel URL | full `https://` URL on `youtube.com` (`www.`/`m.`) or `youtu.be` |
 | email | address | looks like an email |
 
 An unknown key is an error (catches a typo that would silently hide a link).

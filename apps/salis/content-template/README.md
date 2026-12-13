@@ -159,6 +159,6 @@ Aprender appears once any value is filled.
 
 | Key | Example | Rule |
 | --- | --- | --- |
-| `instagram_url` | `https://www.instagram.com/…` | full `https://` URL |
-| `youtube_url` | `https://www.youtube.com/@…` | full `https://` URL |
+| `instagram_url` | `https://www.instagram.com/…` | full `https://` URL on `instagram.com` (or `www.`) |
+| `youtube_url` | `https://www.youtube.com/@…` | full `https://` URL on `youtube.com` (`www.`/`m.`) or `youtu.be` |
 | `email` | `nome@dominio.com.br` | an email address |

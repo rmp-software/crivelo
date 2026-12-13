@@ -62,10 +62,12 @@ export const titleFocus = "outline-none";
  * not `Salis`). It is also the brand's only appearance inside the app — until
  * now the drop lived exclusively in the installed icon.
  *
- * Back is a `Link` to a fixed destination, not `router.back()`. A student
- * reaches a pushed screen from a shared link or a cold standalone launch just
- * as often as from inside the app, and in those cases there is no history entry
- * to pop — so the destination has to be named rather than popped. It is the
+ * Back NAMES a fixed destination rather than calling `router.back()`. A
+ * student reaches a pushed screen from a shared link or a cold standalone
+ * launch just as often as from inside the app, and in those cases there is no
+ * history entry to pop — so the destination has to be named. When the student
+ * DID arrive from it, the `AppLink` pops instead of pushing (see HISTORY in
+ * `use-hash.tsx`), so back never stacks a duplicate. It is the
  * owning tab, EXCEPT for a screen pushed from another pushed screen, which
  * returns to its parent (S3 modo de preparo → S2 the recipe; S4 → the screen
  * named in its `#de=` fragment). It is an `AppLink`, so a back target on the

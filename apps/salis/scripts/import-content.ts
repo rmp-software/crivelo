@@ -605,9 +605,16 @@ function readLessons(records: CsvRecord[], report: Report): Lesson[] {
  * out of the JSON); a filled one must be well-formed, because a broken link is
  * a dead tap in front of a student.
  */
+/** The hosts each social link may point at — a link off-platform is a typo. */
+const CONTACT_HOSTS: Record<string, string[]> = {
+  instagram_url: ["instagram.com", "www.instagram.com"],
+  youtube_url: ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"],
+};
+
 function readContacts(records: CsvRecord[], report: Report): Contacts {
   const tab = FILES.contacts.tab;
   const contacts: Contacts = {};
+  const seen = new Set<string>();
 
   for (const [index, record] of records.entries()) {
     const key = (record.key ?? "").trim();
@@ -618,6 +625,13 @@ function readContacts(records: CsvRecord[], report: Report): Contacts {
       report.error(where, `unknown key "${key}" (expected one of ${CONTACT_KEYS.join(", ")})`);
       continue;
     }
+    // A second row would silently overwrite the first — flag it, as the other
+    // tabs flag a duplicate id.
+    if (seen.has(key)) {
+      report.error(where, `duplicate key "${key}"`);
+      continue;
+    }
+    seen.add(key);
     if (!value) continue;
     const valid =
       key === "email"
@@ -628,6 +642,11 @@ function readContacts(records: CsvRecord[], report: Report): Contacts {
         where,
         key === "email" ? `"${value}" is not an email address` : `"${value}" must be a full https:// URL`
       );
+      continue;
+    }
+    const hosts = CONTACT_HOSTS[key];
+    if (hosts && !hosts.includes(new URL(value).hostname)) {
+      report.error(where, `"${value}" must be a link on ${hosts.join(" or ")}`);
       continue;
     }
     contacts[key as keyof Contacts] = value;

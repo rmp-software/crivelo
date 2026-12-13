@@ -31,6 +31,21 @@ describe("prepHref / originFromHash", () => {
     expect(originFromHash(de("https://evil.example"))).toBeNull();
     expect(originFromHash(de("//evil.example"))).toBeNull();
     expect(originFromHash(de("/\\evil.example"))).toBeNull();
+    // The URL parser strips tab/CR/LF before resolving, so these are `//evil`.
+    expect(originFromHash(de("/\t/evil.com"))).toBeNull();
+    expect(originFromHash(de("/\n/evil.com"))).toBeNull();
+    expect(originFromHash(de("/\r/evil.com"))).toBeNull();
+    // `%5C` decodes to a backslash, which a special URL reads as `/`.
+    expect(originFromHash("#de=%2F%5Cevil.com")).toBeNull();
+    expect(originFromHash("#de=%2F%09%2Fevil.com")).toBeNull();
+    expect(originFromHash(de("javascript:alert(1)"))).toBeNull();
+    expect(originFromHash(de("//["))).toBeNull();
+  });
+
+  it("returns the normalised path, never the raw value", () => {
+    expect(originFromHash(`#de=${encodeURIComponent("/receitas\t/x")}`)).toBe(
+      "/receitas/x",
+    );
   });
 });
 

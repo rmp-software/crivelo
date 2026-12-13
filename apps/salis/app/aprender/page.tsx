@@ -52,8 +52,8 @@ export default function AprenderPage() {
                   <figure className="flex flex-col gap-3">
                     <SensoryPlane recipes={content.recipes} />
                     <figcaption className="text-pretty text-body-sm text-fg-2">
-                      A área sombreada mostra onde pode cair uma água dentro da
-                      faixa da SCA.
+                      A área sombreada mostra a faixa recomendada para café
+                      filtrado.
                     </figcaption>
                   </figure>
                 )}

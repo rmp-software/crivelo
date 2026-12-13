@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Button } from "@crivelo/ui/button";
+import { EmptyState } from "@crivelo/ui/empty-state";
 import { content } from "../../content";
 import { useDeviceStore } from "../../device-store";
 import { TopBar } from "../../top-bar";
-import { useHash } from "../../use-hash";
+import { AppLink, useHash } from "../../use-hash";
 import { RecipeCounter } from "../[recipeId]/recipe-counter";
 import { PrepMode } from "../[recipeId]/preparo/prep-mode";
 import { customAsRecipe } from "./as-recipe";
@@ -26,8 +28,9 @@ import { defaultBaseRecipe } from "./custom-recipe";
  *   `#edit=<id>`     the builder, on the saved recipe
  *   `#base=<preset>` / nothing   the builder, on a new recipe
  *
- * An id the device no longer holds falls through to a new recipe: the screen
- * must always open.
+ * An `#id=` / `#preparo=` / `#edit=` whose recipe is not on this device (a
+ * link from another phone, a recipe deleted since) says so, rather than
+ * opening a blank builder that reads as if the recipe had been emptied.
  *
  * A static segment, so it wins over `/receitas/[recipeId]`: a preset Juliana
  * ever names `minha` would be shadowed here.
@@ -60,11 +63,32 @@ export default function MinhaReceitaPage() {
     );
   }
 
+  if (["id", "preparo", "edit"].some((key) => params.has(key)) && !find("edit")) {
+    return <NotFound />;
+  }
+
   const preset =
     content.recipes.find((recipe) => recipe.id === params.get("base")) ??
     defaultBaseRecipe();
   // Keyed by the fragment: a new `#…` is a new form, not an edit of this one.
   return <Builder key={hash} saved={find("edit")} preset={preset} state={state} />;
+}
+
+function NotFound() {
+  return (
+    <>
+      <TopBar title="Minha receita" backHref="/receitas" />
+      <div className="flex flex-col gap-4 px-gutter pt-1 pb-8">
+        <EmptyState
+          title="Receita não encontrada"
+          description="Esta receita não está salva neste aparelho."
+        />
+        <Button asChild size="lg" className="h-tap-min w-full text-body">
+          <AppLink href="/receitas">Ver receitas</AppLink>
+        </Button>
+      </div>
+    </>
+  );
 }
 
 /**
