@@ -52,12 +52,14 @@ export function SensoryPlane({
   // the only one of its kind.
   const gradientId = `plane-${thumb ? "thumb" : "full"}-${focus?.id ?? "all"}`;
 
-  // Thumb margin fits a marker clamped to an edge (r + stroke = 0.218).
-  const margin = thumb ? 0.22 : 0.25;
+  // The margin fits the drop mark on a point clamped to the top edge: its tip
+  // rises 26.5/14.5 ≈ 1.83 r above the grain, plus the halo (thumb: 1.83 × 0.16
+  // + 0.018 = 0.31; full: 1.83 × 0.115 + 0.011 = 0.22).
+  const margin = thumb ? 0.32 : 0.25;
   const box = 1 + margin;
   const grid = thumb ? [-0.5, 0.5] : [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75];
   const axisWidth = thumb ? 0.055 : 0.035;
-  const markerR = thumb ? 0.2 : named ? 0.085 : 0.115;
+  const markerR = thumb ? 0.16 : named ? 0.085 : 0.115;
 
   return (
     <div

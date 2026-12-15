@@ -29,6 +29,7 @@ import {
   WATER,
   doseStepIds,
   hasShake,
+  settle,
   prepReducer,
   prepView,
   parseProgress,
@@ -144,7 +145,7 @@ export function PrepMode({
     key: "",
     progress: NO_PROGRESS,
   });
-  const progress = saved.key === storageKey ? saved.progress : NO_PROGRESS;
+  const progress = saved.key === storageKey ? settle(stepIds, saved.progress) : NO_PROGRESS;
   const view = prepView(stepIds, progress);
 
   // Set by a tap, so the effects below react to the student, not to mount or

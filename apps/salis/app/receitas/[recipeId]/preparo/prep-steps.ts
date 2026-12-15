@@ -148,8 +148,12 @@ export function prepReducer(
   }
 }
 
-/** A shake-less jug is finished the moment its water is ticked — no "Pronto" to wait for. */
-function settle(stepIds: readonly string[], progress: PrepProgress): PrepProgress {
+/**
+ * A shake-less jug is finished the moment its water is ticked — no "Pronto" to
+ * wait for. Also applied to restored progress (`finished` is never persisted),
+ * so reopening such a jug shows it done rather than a dead "Marcar" button.
+ */
+export function settle(stepIds: readonly string[], progress: PrepProgress): PrepProgress {
   return !hasShake(stepIds) && stepIds.every((id) => progress.done.includes(id))
     ? { ...progress, finished: true }
     : progress;

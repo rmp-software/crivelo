@@ -5,6 +5,7 @@ import {
   WATER,
   doseStepIds,
   hasShake,
+  settle,
   prepReducer,
   prepView,
   parseProgress,
@@ -37,6 +38,24 @@ describe("S3 jug with nothing to dose", () => {
     expect(prepView(covered, p)).toMatchObject({ current: null, doneCount: 1, ready: true });
     const tapped = prepReducer(covered, NO_PROGRESS, { type: "toggle", id: WATER });
     expect(tapped.finished).toBe(true);
+  });
+
+  it("reopens when the water is unticked after finishing", () => {
+    const finished = prepReducer(covered, NO_PROGRESS, { type: "dose" });
+    const reopened = prepReducer(covered, finished, { type: "toggle", id: WATER });
+    expect(reopened.finished).toBe(false);
+    expect(prepView(covered, reopened).current).toBe(WATER);
+  });
+
+  it("Concluir agora finishes it with the water ticked", () => {
+    const p = prepReducer(covered, NO_PROGRESS, { type: "finishAll", missing: [] });
+    expect(p).toEqual({ done: [WATER], skipped: [], finished: true });
+  });
+
+  it("settles restored progress as finished, but never a jug with a shake", () => {
+    const restored = { done: [WATER], skipped: [], finished: false };
+    expect(settle(covered, restored).finished).toBe(true);
+    expect(settle(ids, { ...restored, done: [...ids] }).finished).toBe(false);
   });
 
   it("finishes a restored jug whose water was already ticked", () => {
