@@ -36,24 +36,17 @@ const MINERAL_BY_ID = new Map(
 );
 
 /**
- * How many of Juliana's recipes list this concentrate — the "libera N receitas"
- * of the wireframe, and the one number an unowned row carries.
- * S4's header computes the same count inline.
- */
-function recipesUnlockedBy(concentrateId: string): number {
-  return content.recipes.filter((recipe) =>
-    recipe.concentrate_ids.includes(concentrateId),
-  ).length;
-}
-
-/**
- * The bottle this one stands in for, when it unlocks no recipe of its own.
+ * The bottle this one stands in for — the one line an unowned row may carry.
  *
- * The wireframe's third unowned row reads "substitui Mg", and with the content
- * committed today that is a real case: `mgcl2-30k` appears in none of the five
- * recipes and exists only as Juliana's substitute for `mg-30k`. "Libera 0
- * receitas" would be true and useless — it reads as "do not bother" about a
- * bottle her own equivalence rules recommend.
+ * The wireframe's "libera N receitas" line is gone (Dec 2026 tester round):
+ * testers wanted to know WHICH recipes, not how many, and the count alone read
+ * as noise. A substitute keeps its line, because nothing else on the row says
+ * why a bottle no recipe lists is worth preparing.
+ *
+ * Only for a bottle no recipe lists: the wireframe's third unowned row reads
+ * "substitui Mg", and with the content committed today that is a real case —
+ * `mgcl2-30k` appears in none of the five recipes and exists only as Juliana's
+ * substitute for `mg-30k`. A bottle recipes DO list needs no reason given.
  *
  * **First rule wins, deliberately.** `docs/03-content-schema.md` does not make
  * `to_mineral_id` unique, so a second substitute for the same mineral is
@@ -185,7 +178,7 @@ function Section({
  * Three lines, always, so the row's height never depends on device state: the
  * label, the mineral name, and a status slot held open at one line
  * (`h-5` = the 20 px line-height of `text-body-sm`). Everything that varies
- * — the prep date, the ⚠, "libera N receitas" — lives in that slot.
+ * — the prep date, the ⚠, "substitui o …" — lives in that slot.
  *
  * `have` is `null` before the device state loads: neither owned nor missing,
  * and the slot is empty.
@@ -297,25 +290,12 @@ function OwnedStatus({
   );
 }
 
-/** What preparing this one would buy the student. */
+/** Why an unowned bottle matters, when the row cannot say it otherwise. */
 function LackStatus({ concentrate }: { concentrate: Concentrate }) {
-  const unlocks = recipesUnlockedBy(concentrate.id);
-  if (unlocks > 0) {
-    return (
-      <span className="text-fg-3">
-        {/* Portuguese agrees the noun with the number, as S1's shelf badge
-            does: one recipe is "1 receita", more than one "N receitas". The
-            count itself is mono (S1's badge again, and `docs/01-v1-plan.md`
-            § "mono type marks quantities"); only the digits, so the sentence
-            stays a sentence. */}
-        Libera{" "}
-        <span className="font-mono text-data-sm">{unlocks}</span>{" "}
-        {unlocks === 1 ? "receita" : "receitas"}.
-      </span>
-    );
-  }
-
-  const substitute = substituteFor(concentrate);
+  const listed = content.recipes.some((recipe) =>
+    recipe.concentrate_ids.includes(concentrate.id),
+  );
+  const substitute = listed ? null : substituteFor(concentrate);
   return substitute ? (
     <span className="text-fg-3">Substitui o {substitute}.</span>
   ) : null;
