@@ -125,6 +125,20 @@ function popIfPrevious(href: string): boolean {
 /** The location the app last committed — the "previous entry" of a push. */
 let last: string | null = null;
 
+// A traversal lands on an entry that already carries its stamp (or none), so
+// it must re-sync `last` BEFORE anything re-renders on the same `popstate`.
+// Registered at module load, ahead of `useHash`'s subscriber: listeners run in
+// registration order, and `useSyncExternalStore` re-renders (and flushes the
+// stamping effect below) synchronously inside its own listener. Registered from
+// an effect instead, it ran second — the entry Salvar popped back to got
+// stamped with the editor as its "previous", and the next pencil tap popped
+// past it to /receitas (Dec 2026 tester bug).
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    last = here();
+  });
+}
+
 /**
  * Stamps each new history entry with the one before it (see HISTORY above).
  * Runs after Next's own history write, which is an insertion effect in the
@@ -133,14 +147,6 @@ let last: string | null = null;
 export function useStampEntry(): void {
   const pathname = usePathname();
   const hash = useHash();
-  useEffect(() => {
-    // A traversal lands on an entry that already carries its stamp (or none).
-    const onPopState = () => {
-      last = here();
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
   useEffect(() => {
     const now = here();
     // `last === null` is the cold load: there is no in-app predecessor.

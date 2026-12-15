@@ -102,13 +102,13 @@ describe("espresso ok badge", () => {
 describe("guard warnings on the chosen jug", () => {
   const owned = ["mg-30k", "ca-30k", "khco3-30k", "nahco3-30k"];
 
-  it("says 'pode ficar chata' on Minalba, whose KH 91 is over the ceiling", () => {
+  it("says 'pode ficar flat' on Minalba, whose KH 91 is over the ceiling", () => {
     const result = recipeAsChosen(
       content.recipes.find((r) => r.id === "leve")!,
       device({ owned_concentrate_ids: owned, base_water_id: "minalba" }),
     );
     expect(recipeWarningTexts(result.warnings)).toEqual([
-      "Alcalinidade alta. A água pode ficar chata.",
+      "Alcalinidade alta. A água pode ficar flat.",
     ]);
   });
 

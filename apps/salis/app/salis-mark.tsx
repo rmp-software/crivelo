@@ -23,6 +23,12 @@
  */
 import { cn } from "@crivelo/ui/lib/utils";
 
+/** The mark's path, verbatim from the asset (viewBox `8 2 32 43`). Also the plane's marker. */
+export const SALIS_MARK_D =
+  "M24 3C19.5 10.5 9.5 19.5 9.5 29.5A14.5 14.5 0 0 0 38.5 29.5C38.5 19.5 28.5 10.5 24 3ZM24 22.1L31.4 29.5L24 36.9L16.6 29.5Z";
+/** The grain's centre in the mark's own units — where the plane pins a recipe. */
+export const SALIS_MARK_GRAIN = { x: 24, y: 29.5 } as const;
+
 export function SalisMark({
   px = 26,
   className,
@@ -41,7 +47,7 @@ export function SalisMark({
       aria-hidden="true"
     >
       <path
-        d="M24 3C19.5 10.5 9.5 19.5 9.5 29.5A14.5 14.5 0 0 0 38.5 29.5C38.5 19.5 28.5 10.5 24 3ZM24 22.1L31.4 29.5L24 36.9L16.6 29.5Z"
+        d={SALIS_MARK_D}
         fill="currentColor"
         fillRule="evenodd"
       />

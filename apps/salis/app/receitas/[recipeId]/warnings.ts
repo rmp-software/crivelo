@@ -105,7 +105,7 @@ export const WARNING_COPY: { [C in WarningCode]: WarningCopy<C> } = {
   },
   kh_above_ceiling: {
     scope: "recipe",
-    text: "Alcalinidade alta. A água pode ficar chata.",
+    text: "Alcalinidade alta. A água pode ficar flat.",
   },
 };
 

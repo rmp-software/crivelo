@@ -299,7 +299,7 @@ Worked example: 49,2 g KHCO₃ in 1.000 mL, HCO₃ fraction 0,61, so 30 mg HCO�
 | Substitution | Drops of B = drops of A × (y\_A / y\_B) on the shared ion. The note from the rule is shown; counter-ions change the TDS estimate and the ion sheet. Offered only when B is in the inventory; otherwise the prep CTA. |
 | Guards | Ca + HCO₃ above Juliana's threshold → precipitation warning on S2 and S6. KH below her floor → "pode ficar ácida"; above her ceiling → "pode ficar chata". Chloride-bearing concentrate in a recipe → no *espresso ok* badge. |
 | Mixing order | Fixed text on S2 and enforced as tile order in S3: base water, Mg, Ca, bicarbonate last, shake. |
-| Plane coordinates | x = (0,5 − KH/GH) / 0,35 − Na/80 + 0,3 (Ca share − 0,5); y = (GH − 80) / 80; both clamped to ±1. Juliana's override wins when present. Custom recipes always use the formula. |
+| Plane coordinates | x = (0,5 − KH/GH) / 0,35 − Na/80 + 0,3 (Ca share − 0,5); y = (GH − 80) / 80; both clamped to ±1. Juliana's override wins when present. Custom recipes always use the formula. The plane draws no SCA zone: Salis is not built around the SCA standard (decided Dec 2026, after testers asked what the unlabelled tint was). |
 | Shelf life | Prep date + shelf life from the concentrate; past it, the inventory row and every recipe row carry ⚠ but still compute. |
 | Offline | Juliana's content is cached on first load and refreshed in the background; the calculator never needs the network. |
 

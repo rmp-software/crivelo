@@ -90,8 +90,16 @@ export function Builder({
   const baseline = base
     ? customAsComputed({ id: "base", name: base.name_pt, doses: seedDoses(base, state) }, state)
     : null;
-  const baselineDrops = new Map(
-    baseline?.result.rows.map((row) => [row.concentrate_id, row.drops]) ?? [],
+  // The "5 → 7" arrows start from where THIS form started: the saved recipe's
+  // own drops when editing it, the base's on a new recipe or after picking
+  // another base. (Testers read arrows from the preset on a reopened recipe as
+  // the edit being lost.) The ghost dot and "era"/"que a base" stay on the base.
+  const startDoses =
+    saved && baseId === saved.base_recipe_id ? saved.doses : base ? seedDoses(base, state) : [];
+  const startDrops = new Map(
+    customAsComputed({ id: "start", name: "", doses: startDoses }, state).result.rows.map(
+      (row) => [row.concentrate_id, row.drops],
+    ),
   );
   const mlById = new Map(doses.map((dose) => [dose.concentrate_id, dose.ml_per_l]));
   const updated = isBaseUpdated({ base_recipe_id: baseId, base_fingerprint: fingerprint });
@@ -183,7 +191,7 @@ export function Builder({
         <ul aria-label="Concentrados" className="flex flex-col gap-2.5">
           {result.rows.map((row) => {
             const concentrate = CONCENTRATE_BY_ID.get(row.concentrate_id);
-            const was = baselineDrops.get(row.concentrate_id);
+            const was = startDrops.get(row.concentrate_id);
             return (
               <li
                 key={row.concentrate_id}

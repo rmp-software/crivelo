@@ -192,7 +192,7 @@ describe("recipe-scoped warnings", () => {
     ]);
   });
 
-  it("renders 'pode ficar chata' when KH is over her ceiling", () => {
+  it("renders 'pode ficar flat' when KH is over her ceiling", () => {
     // Minalba carries HCO3 110,8 mg/L on its own — KH 91, past the shipped 75.
     const warnings = warningsFor({
       recipeId: "equilibrada",
@@ -200,7 +200,7 @@ describe("recipe-scoped warnings", () => {
     });
 
     expect(recipeWarningTexts(warnings)).toContain(
-      "Alcalinidade alta. A água pode ficar chata.",
+      "Alcalinidade alta. A água pode ficar flat.",
     );
   });
 

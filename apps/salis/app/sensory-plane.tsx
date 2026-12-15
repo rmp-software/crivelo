@@ -1,6 +1,6 @@
 import { cn } from "@crivelo/ui/lib/utils";
-import { scaZoneOutline } from "@/engine/dosing";
 import type { PlanePoint, Recipe } from "@/engine/types";
+import { SALIS_MARK_D, SALIS_MARK_GRAIN } from "./salis-mark";
 
 /**
  * What the chart reads of a recipe: who it is and where it sits. A preset
@@ -28,8 +28,9 @@ export type PlaneMark = Pick<Recipe, "id" | "name_pt" | "plane">;
  * through `currentColor`, because Tailwind has no `stop-color` utility.
  *
  * Visual truth: the handoff's `components/data/SensoryPlane.jsx` (grid,
- * gradient axes, the teal dot with a square grain, grey ghosts, a labelless
- * thumbnail). Sizes below are its numbers converted to plane units.
+ * gradient axes, grey ghosts, a labelless thumbnail), except the marker: since
+ * the Dec 2026 tester round it is the Salis drop mark, pinned by its grain,
+ * instead of the handoff's teal dot. Sizes are plane units.
  */
 export function SensoryPlane({
   focus,
@@ -40,7 +41,7 @@ export function SensoryPlane({
   focus?: PlaneMark;
   /** Without `focus`, every recipe here is a named marker (Aprender). */
   recipes?: readonly PlaneMark[];
-  /** The 56 px card thumbnail: dot only, no words, no zone. */
+  /** The 56 px card thumbnail: dot only, no words. */
   thumb?: boolean;
 }) {
   const markers = focus ? [focus] : recipes;
@@ -101,17 +102,6 @@ export function SensoryPlane({
           </linearGradient>
         </defs>
 
-        {/* The SCA zone's reach (see `scaZoneOutline`), in the quiet teal
-            wash. Unlabelled: Juliana's live test removed the "SCA" text. */}
-        {!thumb && (
-          <polygon
-            points={scaZoneOutline()
-              .map((p) => `${p.x},${-p.y}`)
-              .join(" ")}
-            className="fill-brand-soft"
-          />
-        )}
-
         <g className="stroke-plane-grid" strokeWidth={thumb ? 0.025 : 0.01}>
           {grid.map((g) => (
             <g key={g}>
@@ -163,12 +153,6 @@ export function SensoryPlane({
               <line x1={focus.plane.x} x2={focus.plane.x} y1={-focus.plane.y} y2={0} />
               <line x1={focus.plane.x} x2={0} y1={-focus.plane.y} y2={-focus.plane.y} />
             </g>
-            <circle
-              cx={focus.plane.x}
-              cy={-focus.plane.y}
-              r={0.2}
-              className="fill-plane-marker opacity-10"
-            />
           </>
         )}
 
@@ -181,18 +165,23 @@ export function SensoryPlane({
   );
 }
 
-/** The teal dot with a square grain — an echo of the drop mark. */
+/**
+ * The Salis drop mark with its grain on the point: the logo IS the pin. `r` is
+ * the drop's round body radius (14.5 mark units); the halo is drawn under the
+ * fill (`paint-order`) so the mark stays legible over an axis or a ghost.
+ */
 function Marker({ point, r, thumb }: { point: PlanePoint; r: number; thumb: boolean }) {
-  const grain = r * 0.62;
+  const scale = r / 14.5;
   return (
-    <g transform={`translate(${point.x} ${-point.y})`}>
-      <circle
-        r={r}
-        className="fill-plane-marker stroke-plane-bg"
-        strokeWidth={thumb ? 0.036 : 0.0225}
-      />
-      <rect x={-grain / 2} y={-grain / 2} width={grain} height={grain} className="fill-plane-bg" />
-    </g>
+    <path
+      d={SALIS_MARK_D}
+      fillRule="evenodd"
+      transform={`translate(${point.x} ${-point.y}) scale(${scale}) translate(${-SALIS_MARK_GRAIN.x} ${-SALIS_MARK_GRAIN.y})`}
+      className="fill-plane-marker stroke-plane-bg"
+      strokeWidth={(thumb ? 0.036 : 0.0225) / scale}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+    />
   );
 }
 

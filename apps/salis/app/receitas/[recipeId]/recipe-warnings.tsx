@@ -4,7 +4,7 @@ import { recipeWarningTexts } from "./warnings";
 
 /**
  * The recipe-scoped guard warnings — precipitation, "pode ficar ácida",
- * "pode ficar chata" — in Juliana's Portuguese (`./warnings.ts`).
+ * "pode ficar flat" — in Juliana's Portuguese (`./warnings.ts`).
  *
  * A component of its own because S6 (RMP-264) shows the same list under its
  * builder (`docs/01-v1-plan.md` § Guards: "warnings on S2 and S6"); it takes
