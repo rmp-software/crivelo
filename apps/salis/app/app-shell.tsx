@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@crivelo/ui/lib/utils";
 import { Icon } from "./icons";
+import { InstallInvite } from "./install-prompt";
 import { TABS, isRootTabPath } from "./tabs";
 import { useStampEntry } from "./use-hash";
 
@@ -96,6 +97,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
         {isRootTabPath(pathname) && <TabBar pathname={pathname} />}
+        {/* Here, not on Receitas: loading on every route is what puts the
+            package's beforeinstallprompt listener in place before the student
+            reaches /receitas (see install-prompt.tsx). */}
+        <InstallInvite />
       </div>
     </div>
   );
