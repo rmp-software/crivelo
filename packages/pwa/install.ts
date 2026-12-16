@@ -12,10 +12,14 @@
  * Modes:
  *  - `"installed"` — running standalone (or `appinstalled` fired): never prompt.
  *  - `"prompt"`    — Chromium handed us a `beforeinstallprompt`; `install()` shows it.
- *  - `"ios"`       — iOS/iPadOS has no install event; show Share → Add to Home
- *                    Screen instructions instead. `install()` resolves `"unavailable"`.
- *  - `"none"`      — no install path (desktop Firefox, an already-prompted
- *                    Chromium, the server render): show nothing.
+ *  - `"manual"`    — the browser fired the event this session but it was spent
+ *                    (the student cancelled the native dialog). Chromium won't
+ *                    re-prompt on demand, so point at the browser menu instead.
+ *                    Never reached on a browser that never fired the event.
+ *  - `"ios"`       — iOS/iPadOS browser that can Add to Home Screen; show Share
+ *                    instructions. `install()` resolves `"unavailable"`.
+ *  - `"none"`      — no install path (desktop Firefox, iOS in-app webviews, the
+ *                    server render): show nothing.
  *
  * SSR: the server snapshot is `mode: "none"` + dismissed, so server HTML and the
  * hydration render show nothing; the real state arrives on the post-hydration
@@ -24,47 +28,80 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { PwaConfig } from "./index";
 
-export type InstallMode = "installed" | "prompt" | "ios" | "none";
+export type InstallMode = "installed" | "prompt" | "manual" | "ios" | "none";
 export type InstallOutcome = "accepted" | "dismissed" | "unavailable";
 
 /** Not in lib.dom — Chromium-only. */
-interface BeforeInstallPromptEvent extends Event {
+export interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
 // ── Pure decision logic (unit-tested) ──────────────────────────────────────
 
+/** In-app webviews: they render pages but cannot add to the home screen. */
+const IN_APP = /FBAN|FBAV|FBIOS|Instagram|WhatsApp|\bLine\/|GSA\/|Gmail|Snapchat|MicroMessenger/;
+
 /**
- * iOS / iPadOS, where installing means Share → Add to Home Screen. iPadOS 13+
- * reports a desktop Mac UA, so a "Macintosh" with touch points is an iPad.
- * ponytail: every iOS browser counts (Chrome/Edge on iOS 16.4+ also add to the
- * home screen from their share menu); split by browser if the copy must differ.
+ * An iOS/iPadOS browser that can Add to Home Screen. iPadOS 13+ reports a
+ * desktop Mac UA, so a "Macintosh" with touch points is an iPad. Safari and the
+ * real third-party browsers (CriOS / EdgiOS / FxiOS — all carry "Safari/") can;
+ * in-app webviews can't.
+ * ponytail: UA-token list for in-app webviews; a webview that mimics Safari's UA
+ * exactly (SFSafariViewController) is indistinguishable and still gets the steps.
  */
-export function isIos({
+export function isIosInstallable({
   userAgent,
   maxTouchPoints,
 }: {
   userAgent: string;
   maxTouchPoints: number;
 }): boolean {
-  if (/iPhone|iPad|iPod/.test(userAgent)) return true;
-  return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
+  const ios =
+    /iPhone|iPad|iPod/.test(userAgent) ||
+    (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+  return ios && userAgent.includes("Safari/") && !IN_APP.test(userAgent);
 }
 
-export function resolveInstallMode(env: {
-  standalone: boolean;
-  installed: boolean;
+/** What the session has seen of the install lifecycle. */
+export interface InstallState {
+  /** A `beforeinstallprompt` is captured and unspent. */
   canPrompt: boolean;
-  ios: boolean;
-}): InstallMode {
-  if (env.standalone || env.installed) return "installed";
-  if (env.canPrompt) return "prompt";
-  if (env.ios) return "ios";
+  /** One fired this session — the browser supports install. */
+  seen: boolean;
+  installed: boolean;
+}
+
+export type InstallEvent = "captured" | "consumed" | "installed";
+
+export const initialInstallState: InstallState = {
+  canPrompt: false,
+  seen: false,
+  installed: false,
+};
+
+export function nextInstallState(s: InstallState, e: InstallEvent): InstallState {
+  switch (e) {
+    case "captured":
+      return { ...s, canPrompt: true, seen: true };
+    case "consumed":
+      return { ...s, canPrompt: false };
+    case "installed":
+      return { ...s, canPrompt: false, installed: true };
+  }
+}
+
+export function resolveInstallMode(
+  s: InstallState & { standalone: boolean; ios: boolean },
+): InstallMode {
+  if (s.standalone || s.installed) return "installed";
+  if (s.canPrompt) return "prompt";
+  if (s.ios) return "ios";
+  if (s.seen) return "manual";
   return "none";
 }
 
-/** The auto-invite shows once: only where there is a path, and never after dismissal. */
+/** The auto-invite shows once: only where one tap installs or steps apply, never after dismissal. */
 export function shouldAutoPrompt(mode: InstallMode, dismissed: boolean): boolean {
   return !dismissed && (mode === "prompt" || mode === "ios");
 }
@@ -74,6 +111,18 @@ export function installDismissKey(cfg: Pick<PwaConfig, "name">): string {
   return `crivelo-pwa:${cfg.name.toLowerCase().replace(/\s+/g, "-")}:install-dismissed`;
 }
 
+/** Show the native dialog; a browser that throws (already shown, gesture lost) is "unavailable". */
+export async function runPrompt(
+  event: Pick<BeforeInstallPromptEvent, "prompt" | "userChoice">,
+): Promise<InstallOutcome> {
+  try {
+    await event.prompt();
+    return (await event.userChoice).outcome;
+  } catch {
+    return "unavailable";
+  }
+}
+
 // ── Module-level capture ───────────────────────────────────────────────────
 // `beforeinstallprompt` can fire before React mounts, so the listener is
 // registered when this module is first evaluated, not in an effect. Import this
@@ -81,20 +130,22 @@ export function installDismissKey(cfg: Pick<PwaConfig, "name">): string {
 // listener is live from first paint.
 
 let deferred: BeforeInstallPromptEvent | null = null;
-let installed = false;
+let state = initialInstallState;
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((fn) => fn());
+const dispatch = (e: InstallEvent) => {
+  state = nextInstallState(state, e);
+  listeners.forEach((fn) => fn());
+};
 
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault(); // suppress Chromium's mini-infobar; we prompt on demand
     deferred = event as BeforeInstallPromptEvent;
-    emit();
+    dispatch("captured");
   });
   window.addEventListener("appinstalled", () => {
-    installed = true;
     deferred = null;
-    emit();
+    dispatch("installed");
   });
 }
 
@@ -110,16 +161,22 @@ function subscribe(onChange: () => void): () => void {
 function getMode(): InstallMode {
   const nav = navigator as Navigator & { standalone?: boolean };
   return resolveInstallMode({
+    ...state,
     standalone:
       window.matchMedia("(display-mode: standalone)").matches ||
       nav.standalone === true,
-    installed,
-    canPrompt: deferred !== null,
-    ios: isIos({ userAgent: nav.userAgent, maxTouchPoints: nav.maxTouchPoints }),
+    ios: isIosInstallable({
+      userAgent: nav.userAgent,
+      maxTouchPoints: nav.maxTouchPoints,
+    }),
   });
 }
 
+/** Covers devices that refuse the write — the invite still stays closed this session. */
+const sessionDismissed = new Set<string>();
+
 function readDismissed(key: string): boolean {
+  if (sessionDismissed.has(key)) return true;
   try {
     return window.localStorage.getItem(key) === "1";
   } catch {
@@ -129,23 +186,21 @@ function readDismissed(key: string): boolean {
 }
 
 function writeDismissed(key: string): void {
+  if (sessionDismissed.has(key)) return;
+  sessionDismissed.add(key);
   try {
     window.localStorage.setItem(key, "1");
   } catch {
-    // Storage disabled: the in-session hide below still applies.
+    // Storage disabled: the in-session set above still applies.
   }
-  sessionDismissed.add(key);
-  emit();
+  listeners.forEach((fn) => fn());
 }
-
-/** Covers devices that refuse the write — the invite still stays closed this session. */
-const sessionDismissed = new Set<string>();
 
 // ── Hook ───────────────────────────────────────────────────────────────────
 
 export interface InstallPrompt {
   mode: InstallMode;
-  /** True once, on a device that can install and hasn't dismissed the invite. */
+  /** True on a device that can install and hasn't dismissed the invite. */
   autoPrompt: boolean;
   /**
    * `"prompt"` mode: shows the native dialog and resolves its outcome.
@@ -162,7 +217,7 @@ export function useInstallPrompt(cfg: Pick<PwaConfig, "name">): InstallPrompt {
   const mode = useSyncExternalStore(subscribe, getMode, () => "none" as const);
   const dismissed = useSyncExternalStore(
     subscribe,
-    () => sessionDismissed.has(key) || readDismissed(key),
+    () => readDismissed(key),
     () => true,
   );
 
@@ -174,9 +229,10 @@ export function useInstallPrompt(cfg: Pick<PwaConfig, "name">): InstallPrompt {
     if (!event) return "unavailable";
     // A captured event can be prompted exactly once.
     deferred = null;
-    emit();
-    await event.prompt();
-    const { outcome } = await event.userChoice;
+    dispatch("consumed");
+    const outcome = await runPrompt(event);
+    // Don't wait for `appinstalled` to stop offering the install.
+    if (outcome === "accepted") dispatch("installed");
     return outcome;
   }, [key]);
 

@@ -139,10 +139,12 @@ serwist/[path],sw.ts}` + `tsconfig.worker.json`.
 **Install invite** — `app/install-prompt.tsx` over `@crivelo/pwa/install` (the
 package owns platform/standalone/dismissal; this file is copy + placement). A
 once-only bottom sheet on `/receitas` (`InstallInvite`, mounted in `AppShell` so
-the package's `beforeinstallprompt` listener is live during onboarding), and a
-permanent "Instalar o app" in Aprender (`InstallControl`) that hides when
-installed or when the browser has no install path. iOS gets Compartilhar →
-Adicionar à Tela de Início steps instead of a button. No new route.
+the package's `beforeinstallprompt` listener is live during onboarding): only
+for an onboarded student, only if eligible within 3 s of landing, and any close
+dismisses it for good. A permanent "Instalar o app" in Aprender
+(`InstallControl`) hides when installed or when the browser has no install path;
+after a cancelled native dialog it points at the browser menu (`"manual"`). iOS
+gets Compartilhar → Adicionar à Tela de Início steps. No new route.
 
 **Salis is the app that forced `@crivelo/pwa`'s single-locale fix.** The package's
 offline half assumed locale-prefixed routing; it now reads an **empty `locales`

@@ -35,15 +35,17 @@ crema-arena does NOT consume this package.
 - `metadata.ts` — `pwaMetadata(cfg)` / `pwaViewport(cfg)` → layout fragments.
 - `install.ts` (`@crivelo/pwa/install`) — **CLIENT.** `useInstallPrompt(cfg)` →
   `{ mode, autoPrompt, install, dismiss }`. `mode` is `"installed"` (standalone /
-  `navigator.standalone` / `appinstalled`), `"prompt"` (a captured
-  `beforeinstallprompt`), `"ios"` (Share → Add to Home Screen instructions; iPadOS
-  via Mac UA + touch points) or `"none"`. `autoPrompt` = has a path AND the
-  invite was never dismissed (localStorage key from `cfg.name`); `install()` and
-  `dismiss()` both persist the dismissal. Server snapshot is `"none"`, so SSR
-  renders nothing. **The `beforeinstallprompt` listener registers at module load**
-  (the event can beat React), so import this from a component that loads on every
-  route (the app shell), not only from the page that shows the invite. Pure logic
-  (`isIos`, `resolveInstallMode`, `shouldAutoPrompt`, `installDismissKey`) is
+  `navigator.standalone` / `appinstalled` / accepted), `"prompt"` (a captured
+  `beforeinstallprompt`), `"ios"` (Share → Add to Home Screen steps; iPadOS via Mac
+  UA + touch points; in-app webviews like Instagram/FBAN/GSA/Line/WeChat → `"none"`),
+  `"manual"` (the event fired this session but was spent — point at the browser
+  menu; never on a browser that never fired it) or `"none"`. `autoPrompt` = prompt/ios
+  AND never dismissed (localStorage key from `cfg.name`); `install()` and `dismiss()`
+  both persist the dismissal; `install()` never rejects. Server snapshot is `"none"`,
+  so SSR renders nothing. **The `beforeinstallprompt` listener registers at module
+  load** (the event can beat React), so import this from a component that loads on
+  every route (the app shell). Pure logic (`isIosInstallable`, `nextInstallState`,
+  `resolveInstallMode`, `shouldAutoPrompt`, `runPrompt`, `installDismissKey`) is
   tested in `install.test.ts`. Consumer: `apps/salis/app/install-prompt.tsx`.
 - `offline-routing.test.ts` — the offline tests in this package (`pnpm --filter @crivelo/pwa test`). Guards the `locales` convention below in BOTH halves: the unprefixed (`[]`) shape, the localized shape crivelo-web runs on, and the bounded locale-prefix test.
 
