@@ -8,8 +8,13 @@
  * nothing to pour, nothing to tick, never current, not counted in "2 de 4". It
  * still renders in its place so the order reads complete.
  *
- * The progress counts water + concentrates ("0 de 4"); the shake is the final
- * confirmation ("Pronto") rather than a dose, so it is not a segment.
+ * The progress counts every numbered step, the shake included ("0 de 5" for
+ * water, three bottles and the shake): testers read a step the counter skipped
+ * as a bug. The shake is done when the jug is `finished` ("Pronto").
+ *
+ * A jug with nothing to dose (the base water already covers every row) has no
+ * shake at all — there is nothing to mix — so it is the water alone, and
+ * ticking it finishes the jug.
  */
 
 export const WATER = "water";
@@ -42,6 +47,11 @@ export function doseStepIds(
   ];
 }
 
+/** Whether this jug ends with a shake: only when something is dosed into it. */
+export function hasShake(stepIds: readonly string[]): boolean {
+  return stepIds.length > 1;
+}
+
 export interface PrepView {
   /** The step to do now, `SHAKE` once every dose is ticked or skipped, `null` when finished. */
   current: string | null;
@@ -62,17 +72,19 @@ export interface PrepView {
  */
 export function prepView(stepIds: readonly string[], progress: PrepProgress): PrepView {
   const isDone = (id: string) => progress.done.includes(id);
+  const shake = hasShake(stepIds);
   const current = progress.finished
     ? null
-    : (stepIds.find((id) => !isDone(id) && !progress.skipped.includes(id)) ?? SHAKE);
+    : (stepIds.find((id) => !isDone(id) && !progress.skipped.includes(id)) ??
+      (shake ? SHAKE : null));
   const skippedOpen = stepIds.filter(
     (id) => progress.skipped.includes(id) && !isDone(id),
   ).length;
   const atEnd = current === SHAKE || current === null;
   return {
     current,
-    doneCount: stepIds.filter(isDone).length,
-    total: stepIds.length,
+    doneCount: stepIds.filter(isDone).length + (shake && progress.finished ? 1 : 0),
+    total: stepIds.length + (shake ? 1 : 0),
     skippedOpen,
     ready: progress.finished && skippedOpen === 0,
     incomplete: atEnd && skippedOpen > 0,
@@ -98,18 +110,19 @@ export function prepReducer(
       const done = progress.done.includes(action.id)
         ? progress.done.filter((id) => id !== action.id)
         : [...progress.done, action.id];
-      return {
+      return settle(stepIds, {
         done,
         skipped: progress.skipped.filter((id) => id !== action.id),
         finished: false,
-      };
+      });
     }
     // "Marcar como dosado" / "Pronto" — never disabled, so never a dead tap.
     case "dose": {
+      if (progress.finished) return progress;
       const { current } = prepView(stepIds, progress);
-      if (current === null) return progress;
-      if (current === SHAKE) return { ...progress, finished: true };
-      return { ...progress, done: [...progress.done, current] };
+      // `null` unfinished: a shake-less jug restored with its water ticked.
+      if (current === null || current === SHAKE) return { ...progress, finished: true };
+      return settle(stepIds, { ...progress, done: [...progress.done, current] });
     }
     case "skip": {
       const { current } = prepView(stepIds, progress);
@@ -133,6 +146,17 @@ export function prepReducer(
       };
     }
   }
+}
+
+/**
+ * A shake-less jug is finished the moment its water is ticked — no "Pronto" to
+ * wait for. Also applied to restored progress (`finished` is never persisted),
+ * so reopening such a jug shows it done rather than a dead "Marcar" button.
+ */
+export function settle(stepIds: readonly string[], progress: PrepProgress): PrepProgress {
+  return !hasShake(stepIds) && stepIds.every((id) => progress.done.includes(id))
+    ? { ...progress, finished: true }
+    : progress;
 }
 
 /**

@@ -28,6 +28,8 @@ import {
   SHAKE,
   WATER,
   doseStepIds,
+  hasShake,
+  settle,
   prepReducer,
   prepView,
   parseProgress,
@@ -143,7 +145,7 @@ export function PrepMode({
     key: "",
     progress: NO_PROGRESS,
   });
-  const progress = saved.key === storageKey ? saved.progress : NO_PROGRESS;
+  const progress = saved.key === storageKey ? settle(stepIds, saved.progress) : NO_PROGRESS;
   const view = prepView(stepIds, progress);
 
   // Set by a tap, so the effects below react to the student, not to mount or
@@ -254,7 +256,7 @@ export function PrepMode({
       },
     });
   }
-  entries.push({
+  if (hasShake(stepIds)) entries.push({
     kind: "step",
     step: {
       id: SHAKE,
@@ -327,7 +329,9 @@ export function PrepMode({
               <Num>{volume}</Num> mL · {recipe.name_pt}
             </p>
             <p className="text-body-sm text-fg-2">
-              Todos os concentrados foram dosados na ordem certa.
+              {hasShake(stepIds)
+                ? "Todos os concentrados foram dosados na ordem certa."
+                : "A água de partida já tem os minerais desta receita."}
             </p>
           </div>
         )}
@@ -404,7 +408,7 @@ export function PrepMode({
       >
         <div className="flex items-center gap-3">
           <div aria-hidden className="flex flex-1 gap-1">
-            {stepIds.map((id) => (
+            {[...stepIds, ...(hasShake(stepIds) ? [SHAKE] : [])].map((id) => (
               <span
                 key={id}
                 className={cn(

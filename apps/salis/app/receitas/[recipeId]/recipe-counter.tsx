@@ -178,8 +178,9 @@ export function RecipeCounter({
         )}
 
         {/* Where the handoff's RecipeDetailScreen puts it: full width under
-            the promise, the other presets as ghosts for context. */}
-        <SensoryPlane focus={recipe} recipes={content.recipes} />
+            the promise. No ghosts of the other presets: testers read the
+            unlabelled grey dots as noise (Dec 2026). */}
+        <SensoryPlane focus={recipe} />
 
         <WaterStepper waterMl={waterMl} baseWater={baseWater} />
 

@@ -4,6 +4,8 @@ import {
   SHAKE,
   WATER,
   doseStepIds,
+  hasShake,
+  settle,
   prepReducer,
   prepView,
   parseProgress,
@@ -21,11 +23,52 @@ const ids = doseStepIds(rows);
 const run = (...actions: PrepAction[]): PrepProgress =>
   actions.reduce((p, a) => prepReducer(ids, p, a), NO_PROGRESS);
 
+describe("S3 jug with nothing to dose", () => {
+  // Every row "Já presente": the water alone, no shake.
+  const covered = doseStepIds(rows.map((r) => ({ ...r, covered_by_base: true })));
+
+  it("has no shake and counts 0 de 1", () => {
+    expect(hasShake(covered)).toBe(false);
+    expect(prepView(covered, NO_PROGRESS)).toMatchObject({ current: WATER, total: 1 });
+  });
+
+  it("finishes the moment the water is ticked", () => {
+    const p = prepReducer(covered, NO_PROGRESS, { type: "dose" });
+    expect(p.finished).toBe(true);
+    expect(prepView(covered, p)).toMatchObject({ current: null, doneCount: 1, ready: true });
+    const tapped = prepReducer(covered, NO_PROGRESS, { type: "toggle", id: WATER });
+    expect(tapped.finished).toBe(true);
+  });
+
+  it("reopens when the water is unticked after finishing", () => {
+    const finished = prepReducer(covered, NO_PROGRESS, { type: "dose" });
+    const reopened = prepReducer(covered, finished, { type: "toggle", id: WATER });
+    expect(reopened.finished).toBe(false);
+    expect(prepView(covered, reopened).current).toBe(WATER);
+  });
+
+  it("Concluir agora finishes it with the water ticked", () => {
+    const p = prepReducer(covered, NO_PROGRESS, { type: "finishAll", missing: [] });
+    expect(p).toEqual({ done: [WATER], skipped: [], finished: true });
+  });
+
+  it("settles restored progress as finished, but never a jug with a shake", () => {
+    const restored = { done: [WATER], skipped: [], finished: false };
+    expect(settle(covered, restored).finished).toBe(true);
+    expect(settle(ids, { ...restored, done: [...ids] }).finished).toBe(false);
+  });
+
+  it("finishes a restored jug whose water was already ticked", () => {
+    const restored = { done: [WATER], skipped: [], finished: false };
+    expect(prepReducer(covered, restored, { type: "dose" }).finished).toBe(true);
+  });
+});
+
 describe("S3 checklist state", () => {
-  it("starts on the water, 0 de 4", () => {
+  it("starts on the water, 0 de 5 — the shake is counted", () => {
     expect(ids).toEqual([WATER, "mg", "ca", "khco3"]);
     const view = prepView(ids, NO_PROGRESS);
-    expect(view).toMatchObject({ current: WATER, doneCount: 0, total: 4, ready: false });
+    expect(view).toMatchObject({ current: WATER, doneCount: 0, total: 5, ready: false });
   });
 
   it("leaves a row the base water covers out of the steps", () => {
@@ -88,7 +131,7 @@ describe("S3 checklist state", () => {
     });
     // A missing bottle dosed anyway stays dosed.
     const dosedAnyway = run({ type: "toggle", id: "ca" }, { type: "finishAll", missing: ["ca"] });
-    expect(prepView(ids, dosedAnyway)).toMatchObject({ ready: true, doneCount: 4 });
+    expect(prepView(ids, dosedAnyway)).toMatchObject({ ready: true, doneCount: 5 });
   });
 
   it("skip then tick: the skipped row is dosed and no longer open", () => {
