@@ -4,7 +4,8 @@ Shared PWA plumbing, driven by one `PwaConfig`, in two independently-importable
 halves:
 
 1. **Installability** — web app manifest + on-the-fly icon tiles (`next/og`) +
-   iOS web-app meta. No install-prompt UI (matches `~/dev/molly`).
+   iOS web-app meta, plus the install-prompt *state* (`@crivelo/pwa/install`,
+   below). The prompt UI itself stays app-local.
 2. **Offline** — a Serwist service-worker foundation (`@serwist/turbopack` on the
    Next/Turbopack integration): the `@crivelo/pwa/sw` worker entry + the
    `@crivelo/pwa/serwist` Node glue + the `@crivelo/pwa/serwist-provider` client
@@ -32,7 +33,21 @@ crema-arena does NOT consume this package.
 - `splash.tsx` — `renderSplash(cfg, {width, height})` → `ImageResponse` (the splash renderer) **and** `createSplashRoute(cfg)` → `{ GET }`, the factory that owns the `pwa-splash/[size]` route logic (size parsing + max-dimension guard) so the app wrapper is a one-liner.
 - `devices.ts` — `splashDevices` (the unique-geometry Apple matrix) + `DEFAULT_SPLASH_BASE_PATH`.
 - `metadata.ts` — `pwaMetadata(cfg)` / `pwaViewport(cfg)` → layout fragments.
-- `offline-routing.test.ts` — the only tests in this package (`pnpm --filter @crivelo/pwa test`). Guards the `locales` convention below in BOTH halves: the unprefixed (`[]`) shape, the localized shape crivelo-web runs on, and the bounded locale-prefix test.
+- `install.ts` (`@crivelo/pwa/install`) — **CLIENT.** `useInstallPrompt(cfg)` →
+  `{ mode, autoPrompt, install, dismiss }`. `mode` is `"installed"` (standalone /
+  `navigator.standalone` / `appinstalled` / accepted), `"prompt"` (a captured
+  `beforeinstallprompt`), `"ios"` (Share → Add to Home Screen steps; iPadOS via Mac
+  UA + touch points; in-app webviews like Instagram/FBAN/GSA/Line/WeChat → `"none"`),
+  `"manual"` (the event fired this session but was spent — point at the browser
+  menu; never on a browser that never fired it) or `"none"`. `autoPrompt` = prompt/ios
+  AND never dismissed (localStorage key from `cfg.name`); `install()` and `dismiss()`
+  both persist the dismissal; `install()` never rejects. Server snapshot is `"none"`,
+  so SSR renders nothing. **The `beforeinstallprompt` listener registers at module
+  load** (the event can beat React), so import this from a component that loads on
+  every route (the app shell). Pure logic (`isIosInstallable`, `nextInstallState`,
+  `resolveInstallMode`, `shouldAutoPrompt`, `runPrompt`, `installDismissKey`) is
+  tested in `install.test.ts`. Consumer: `apps/salis/app/install-prompt.tsx`.
+- `offline-routing.test.ts` — the offline tests in this package (`pnpm --filter @crivelo/pwa test`). Guards the `locales` convention below in BOTH halves: the unprefixed (`[]`) shape, the localized shape crivelo-web runs on, and the bounded locale-prefix test.
 
 ### Offline (service worker) — separate import paths
 - `sw.ts` (`@crivelo/pwa/sw`) — **WORKER-CONTEXT entry.** `createServiceWorker({ manifest, locales, offlinePath, defaultCache })` builds + activates the Serwist instance (precache `manifest`, `cleanupOutdatedCaches`, `skipWaiting`/`clientsClaim`, navigation preload, `runtimeCaching` = a StaleWhileRevalidate rule for the dynamic next/og routes prepended to the injected `defaultCache`, localized navigation `fallbacks`). See the worker-context constraint below.

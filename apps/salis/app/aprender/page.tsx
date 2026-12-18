@@ -6,6 +6,7 @@ import {
 } from "@crivelo/ui/accordion";
 import { ThemeControl } from "@crivelo/ui/theme";
 import { content } from "../content";
+import { InstallControl } from "../install-prompt";
 import { SensoryPlane } from "../sensory-plane";
 import { TopBar } from "../top-bar";
 import { ContactLinks } from "./contact-links";
@@ -76,6 +77,7 @@ export default function AprenderPage() {
             itemClassName="min-h-tap-min data-[state=on]:text-fg-inverse data-[state=on]:hover:text-fg-inverse"
           />
         </section>
+        <InstallControl />
       </div>
     </>
   );

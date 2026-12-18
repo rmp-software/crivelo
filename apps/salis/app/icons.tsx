@@ -55,6 +55,15 @@ const PATHS = {
     <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01" />
   ),
   "chevron-right": <path d="m9 18 6-6-6-6" />,
+  // The install invite's iOS steps: Lucide `share`, the shape of Safari's
+  // Compartilhar button the student is told to look for.
+  share: (
+    <>
+      <path d="M12 2v13" />
+      <path d="m16 6-4-4-4 4" />
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

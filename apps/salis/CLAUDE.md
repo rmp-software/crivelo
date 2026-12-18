@@ -163,6 +163,16 @@ Installability + offline come from `@crivelo/pwa`, driven by `app/pwa.config.tsx
 thin: `app/{manifest.ts,icon.tsx,apple-icon.tsx,pwa-icon/[variant],pwa-splash/[size],
 serwist/[path],sw.ts}` + `tsconfig.worker.json`.
 
+**Install invite** — `app/install-prompt.tsx` over `@crivelo/pwa/install` (the
+package owns platform/standalone/dismissal; this file is copy + placement). A
+once-only bottom sheet on `/receitas` (`InstallInvite`, mounted in `AppShell` so
+the package's `beforeinstallprompt` listener is live during onboarding): only
+for an onboarded student, only if eligible within 3 s of landing, and any close
+dismisses it for good. A permanent "Instalar o app" in Aprender
+(`InstallControl`) hides when installed or when the browser has no install path;
+after a cancelled native dialog it points at the browser menu (`"manual"`). iOS
+gets Compartilhar → Adicionar à Tela de Início steps. No new route.
+
 **Salis is the app that forced `@crivelo/pwa`'s single-locale fix.** The package's
 offline half assumed locale-prefixed routing; it now reads an **empty `locales`
 array as "this app's routes are unprefixed"** — one document fallback at

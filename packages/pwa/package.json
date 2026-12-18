@@ -13,6 +13,7 @@
     "./splash": "./splash.tsx",
     "./devices": "./devices.ts",
     "./metadata": "./metadata.ts",
+    "./install": "./install.ts",
     "./sw": "./sw.ts",
     "./serwist": "./serwist.ts",
     "./serwist-provider": "./serwist-provider.tsx"
