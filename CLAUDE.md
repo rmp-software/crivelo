@@ -31,6 +31,26 @@ this and will deny the call. Substitute by role: **implementation** → `princip
   `pnpm-workspace.yaml`.
 - **Never run `next dev` and `next build` at once** — they share `.next` and corrupt
   it (`PageNotFoundError`). `turbo.json` uses `ui: "stream"` for clean piped logs.
+- **Nothing runs `test` automatically.** No `test` task in `turbo.json`, no root
+  `test` script, no CI — the apps' own `"test": "vitest run"` is only ever invoked by
+  hand. A suite you did not run did not run; say so rather than implying green.
+
+## Verification traps (each of these has shipped a bug here)
+- **Tailwind v4 `outline-none` sets `--tw-outline-style: none`**, which makes any
+  later `outline-*` utility inert. Combining them paints no focus ring at all, with
+  no error. Use one or the other on an element, and confirm the ring in a browser —
+  a green test proves nothing about pixels.
+- **`next dev` serves `next/og` routes from cache.** An icon, splash or OG image will
+  not change when you edit its source, so a before/after comparison silently compares
+  the same bytes twice. Verify those routes against a real `next build` + `next start`.
+  (Caught once by flipping a colour to red and watching the output not move — a good
+  habit when a "fix" appears to change nothing.)
+- **Playwright's `setOffline(true)` lies about service workers.** Next's MPA fallback
+  does a `location.assign` that the network layer kills, so an in-app navigation
+  merely appears to hang. To test offline behaviour, stop the server process.
+- **Browser-driven verification catches what review cannot** — scroll position, focus
+  management, invisible rings, text wrapping, layout shift, a stretched glyph. For UI
+  work a screenshot you actually looked at beats any assertion.
 
 ## Design system tiers
 - `@crivelo/tokens` = the **neutral house** (Tier 1): `styles/foundation.css` +

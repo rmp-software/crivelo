@@ -167,6 +167,20 @@ The package owns all the SW logic; an app keeps only framework-convention files.
   negative lookahead. `manifest.webmanifest` is safe (it has a dot).
 - **Satori (next/og) can't resolve CSS variables or external fonts.** The `mark`
   callback gets a concrete hex `color` — use literal colours in the glyph SVG, never `var(--brand)`.
+- **Satori does NOT implement `preserveAspectRatio`.** It stretches a viewBox to fill
+  whatever box you give it, where a browser would letterbox. So `mark`'s `size` is the
+  glyph's **height**, and a mark whose viewBox is not square MUST derive its own width:
+  `width={(size * vbWidth) / vbHeight}`. A square viewBox can pass `size` to both.
+  Salis shipped `width={size}` on an `8 2 32 43` mark and drew the drop **34.8% too
+  wide** on the favicon, the apple-icon, all three manifest tiles and the iOS splash at
+  once — one callback feeds every surface. `renderIcon` centres on both axes, so a
+  narrower glyph stays centred. Measure the ink's bounding box in the rendered PNG
+  rather than trusting the eye.
+- **`next dev` serves these routes from cache.** Editing `pwa.config.tsx` will not
+  change the bytes at `/pwa-icon/512`, so a before/after check silently compares the
+  same render twice. Verify against `next build` + `next start`. If a fix appears to
+  do nothing, flip `markColor` to red and reload — if it stays white, you are looking
+  at a cached image, not at your change.
 - **`pwa-icon/[variant]` route needs `export const runtime = "nodejs"`** for reliable `ImageResponse` under Next 14.
 - **iOS splash needs the legacy `apple-mobile-web-app-capable` meta — Next 15 drops it.** iOS
   only shows `apple-touch-startup-image` when `<meta name="apple-mobile-web-app-capable" content="yes">`
